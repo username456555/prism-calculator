@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- calculator body -->
+    <path
+        android:fillColor="#F5F8FF"
+        android:pathData="M44,20 H64 A14,14 0 0 1 78,34 V74 A14,14 0 0 1 64,88 H44 A14,14 0 0 1 30,74 V34 A14,14 0 0 1 44,20 Z" />
+    <!-- display -->
+    <path
+        android:fillColor="#101426"
+        android:pathData="M40,30 H68 A4,4 0 0 1 72,34 V42 A4,4 0 0 1 68,46 H40 A4,4 0 0 1 36,42 V34 A4,4 0 0 1 40,30 Z" />
+    <!-- glass accent on display -->
+    <path
+        android:fillColor="#7FB2FF"
+        android:pathData="M41,35 H62 A3,3 0 0 1 65,38 A3,3 0 0 1 62,41 H41 A3,3 0 0 1 38,38 A3,3 0 0 1 41,35 Z" />
+    <!-- keys -->
+    <path
+        android:fillColor="#101426"
+        android:pathData="M43,56 A4.5,4.5 0 1 0 52,56 A4.5,4.5 0 1 0 43,56 Z" />
+    <path
+        android:fillColor="#101426"
+        android:pathData="M56,56 A4.5,4.5 0 1 0 65,56 A4.5,4.5 0 1 0 56,56 Z" />
+    <path
+        android:fillColor="#101426"
+        android:pathData="M43,70 A4.5,4.5 0 1 0 52,70 A4.5,4.5 0 1 0 43,70 Z" />
+    <path
+        android:fillColor="#101426"
+        android:pathData="M56,70 A4.5,4.5 0 1 0 65,70 A4.5,4.5 0 1 0 56,70 Z" />
+    <!-- accent equals pill -->
+    <path
+        android:fillColor="#FF4D6D"
+        android:pathData="M64,62 H70 A4,4 0 0 1 74,66 V74 A4,4 0 0 1 70,78 H64 A4,4 0 0 1 60,74 V66 A4,4 0 0 1 64,62 Z" />
+</vector>

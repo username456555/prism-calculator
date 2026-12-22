@@ -1,0 +1,1116 @@
+package com.narezany.prism
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class KeyKind { DIGIT, FUNCTION, OPERATOR, EQUALS, MEMORY }
+
+data class CalcKeySpec(
+    val id: String,
+    val label: String,
+    val description: String,
+    val kind: KeyKind,
+    val action: CalcAction,
+    val icon: Boolean = false,
+    val accentFunction: Boolean = false,
+    val op: CalcOp? = null
+)
+
+private val keypadRows: List<List<CalcKeySpec>> = listOf(
+    listOf(
+        CalcKeySpec("ac", "AC", "Клавиша AC", KeyKind.FUNCTION, CalcAction.Clear, accentFunction = true),
+        CalcKeySpec("del", "", "Клавиша стереть", KeyKind.FUNCTION, CalcAction.Backspace, icon = true, accentFunction = true),
+        CalcKeySpec("sign", "±", "Клавиша ±", KeyKind.FUNCTION, CalcAction.ToggleSign),
+        CalcKeySpec("div", "÷", "Клавиша ÷", KeyKind.OPERATOR, CalcAction.Op(CalcOp.DIV), op = CalcOp.DIV)
+    ),
+    listOf(
+        CalcKeySpec("7", "7", "Клавиша 7", KeyKind.DIGIT, CalcAction.Digit('7')),
+        CalcKeySpec("8", "8", "Клавиша 8", KeyKind.DIGIT, CalcAction.Digit('8')),
+        CalcKeySpec("9", "9", "Клавиша 9", KeyKind.DIGIT, CalcAction.Digit('9')),
+        CalcKeySpec("mul", "×", "Клавиша ×", KeyKind.OPERATOR, CalcAction.Op(CalcOp.MUL), op = CalcOp.MUL)
+    ),
+    listOf(
+        CalcKeySpec("4", "4", "Клавиша 4", KeyKind.DIGIT, CalcAction.Digit('4')),
+        CalcKeySpec("5", "5", "Клавиша 5", KeyKind.DIGIT, CalcAction.Digit('5')),
+        CalcKeySpec("6", "6", "Клавиша 6", KeyKind.DIGIT, CalcAction.Digit('6')),
+        CalcKeySpec("sub", "−", "Клавиша −", KeyKind.OPERATOR, CalcAction.Op(CalcOp.SUB), op = CalcOp.SUB)
+    ),
+    listOf(
+        CalcKeySpec("1", "1", "Клавиша 1", KeyKind.DIGIT, CalcAction.Digit('1')),
+        CalcKeySpec("2", "2", "Клавиша 2", KeyKind.DIGIT, CalcAction.Digit('2')),
+        CalcKeySpec("3", "3", "Клавиша 3", KeyKind.DIGIT, CalcAction.Digit('3')),
+        CalcKeySpec("add", "+", "Клавиша +", KeyKind.OPERATOR, CalcAction.Op(CalcOp.ADD), op = CalcOp.ADD)
+    ),
+    listOf(
+        CalcKeySpec("percent", "%", "Клавиша %", KeyKind.FUNCTION, CalcAction.Percent),
+        CalcKeySpec("0", "0", "Клавиша 0", KeyKind.DIGIT, CalcAction.Digit('0')),
+        CalcKeySpec("comma", ",", "Клавиша запятая", KeyKind.DIGIT, CalcAction.Comma),
+        CalcKeySpec("equals", "=", "Клавиша равно", KeyKind.EQUALS, CalcAction.Equals)
+    )
+)
+
+private val memoryKeys: List<CalcKeySpec> = listOf(
+    CalcKeySpec("mc", "mc", "Клавиша mc", KeyKind.MEMORY, CalcAction.MemoryClear),
+    CalcKeySpec("mplus", "m+", "Клавиша m+", KeyKind.MEMORY, CalcAction.MemoryAdd),
+    CalcKeySpec("mminus", "m−", "Клавиша m−", KeyKind.MEMORY, CalcAction.MemorySub),
+    CalcKeySpec("mr", "mr", "Клавиша mr", KeyKind.MEMORY, CalcAction.MemoryRecall)
+)
+
+@Composable
+fun CalculatorScreen(
+    calc: CalcState,
+    settings: CalcSettings,
+    palette: PrismColors,
+    entranceKey: Int,
+    onAction: (CalcAction) -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenUnits: () -> Unit,
+    onOpenCurrency: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val style = settings.style
+    val motion = settings.motion
+    StyleBackground(style, palette, motion) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            val width = maxWidth
+            val height = maxHeight
+            val horizontalPadding = 18.dp
+            val compact = height < 670.dp
+            val gap = if (compact) 7.dp else 10.dp
+            val widthKey = (width - horizontalPadding * 2 - gap * 3) / 4
+            val byHeight = (height - 46.dp - 34.dp - 104.dp - gap * 5) / 6
+            val keySize = minOf(widthKey, byHeight, 86.dp).coerceAtLeast(42.dp)
+            val contentWidth = keySize * 4 + gap * 3
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .width(contentWidth)
+                    .fillMaxHeight()
+            ) {
+                Spacer(Modifier.height(4.dp))
+                CalculatorTopBar(
+                    style = style,
+                    palette = palette,
+                    motion = motion,
+                    onOpenSettings = onOpenSettings
+                )
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    DisplayArea(
+                        calc = calc,
+                        grouping = settings.grouping,
+                        style = style,
+                        palette = palette,
+                        motion = motion,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                UtilityRow(
+                    calc = calc,
+                    grouping = settings.grouping,
+                    style = style,
+                    palette = palette,
+                    motion = motion,
+                    onOpenHistory = onOpenHistory,
+                    onOpenUnits = onOpenUnits,
+                    onOpenCurrency = onOpenCurrency,
+                    onRecallMemory = { onAction(CalcAction.MemoryRecall) }
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    memoryKeys.forEachIndexed { index, spec ->
+                        val enabled = when (spec.action) {
+                            CalcAction.MemoryClear, CalcAction.MemoryRecall -> calc.memorySet
+                            else -> calc.error == null
+                        }
+                        AnimatedKeyEntrance(style, motion, index, entranceKey) {
+                            CalcKey(
+                                spec = spec,
+                                keySize = keySize,
+                                shape = keyShape(settings.shape),
+                                style = style,
+                                palette = palette,
+                                motion = motion,
+                                enabled = enabled,
+                                selected = false,
+                                onClick = { onAction(spec.action) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(gap))
+                val active = activeOperator(calc)
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    keypadRows.forEachIndexed { rowIndex, row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEachIndexed { colIndex, spec ->
+                                val index = 4 + rowIndex * 4 + colIndex
+                                val selected = spec.op != null && spec.op == active
+                                AnimatedKeyEntrance(style, motion, index, entranceKey) {
+                                    CalcKey(
+                                        spec = spec,
+                                        keySize = keySize,
+                                        shape = keyShape(settings.shape),
+                                        style = style,
+                                        palette = palette,
+                                        motion = motion,
+                                        enabled = true,
+                                        selected = selected,
+                                        onClick = { onAction(spec.action) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalculatorTopBar(
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    onOpenSettings: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(42.dp)
+    ) {
+        StyleIconButton(
+            style = style,
+            palette = palette,
+            motion = motion,
+            size = 40.dp,
+            onClick = onOpenSettings,
+            description = "Настройки",
+            modifier = Modifier.align(Alignment.CenterEnd),
+            tint = if (style == StylePreset.MATERIAL) palette.onBackground.copy(alpha = 0.78f) else null,
+            redDot = true
+        ) { tint ->
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+private fun mainTextSize(text: String, style: StylePreset, isError: Boolean): TextUnit {
+    val length = text.length
+    val base = if (style == StylePreset.NOTHING) 50f else 56f
+    var size = when {
+        length <= 7 -> base
+        length <= 10 -> base - 8f
+        length <= 13 -> base - 15f
+        length <= 17 -> base - 21f
+        length <= 23 -> base - 27f
+        else -> base - 32f
+    }
+    if (isError) size -= 4f
+    return size.coerceAtLeast(19f).sp
+}
+
+@Composable
+private fun DisplayArea(
+    calc: CalcState,
+    grouping: Boolean,
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    modifier: Modifier = Modifier
+) {
+    val main = mainDisplay(calc, grouping)
+    val caption = captionDisplay(calc, grouping)
+    val isError = calc.error != null
+    val mainSize = mainTextSize(main, style, isError)
+    val family = familyFor(style)
+    val mainColor = if (isError) palette.accent else palette.onBackground
+
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.Bottom
+        ) {
+            AnimatedContent(
+                targetState = caption,
+                transitionSpec = {
+                    if (motion == MotionLevel.OFF) {
+                        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                    } else {
+                        (fadeIn(tween(scaledDuration(200, motion))) + slideInVertically(tween(scaledDuration(240, motion))) { it / 3 }) togetherWith
+                            (fadeOut(tween(scaledDuration(120, motion))) + slideOutVertically(tween(scaledDuration(140, motion))) { -it / 3 })
+                    }
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "caption"
+            ) { text ->
+                Text(
+                    text = text,
+                    color = if (style == StylePreset.NOTHING) palette.muted else palette.muted,
+                    fontFamily = family,
+                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.SemiBold else FontWeight.Bold,
+                    fontSize = if (style == StylePreset.NOTHING) 15.sp else 17.sp,
+                    letterSpacing = if (style == StylePreset.NOTHING) 0.6.sp else 0.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            AnimatedContent(
+                targetState = main,
+                transitionSpec = { displayTransition(style, motion) },
+                contentAlignment = Alignment.CenterEnd,
+                label = "main-display"
+            ) { text ->
+                val size = mainTextSize(text, style, isError)
+                Text(
+                    text = text,
+                    color = mainColor,
+                    fontFamily = family,
+                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.Black else FontWeight.Bold,
+                    fontSize = size,
+                    lineHeight = size * 1.08f,
+                    letterSpacing = if (style == StylePreset.NOTHING) 0.5.sp else (-0.6).sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = TextStyle(
+                        shadow = if (style == StylePreset.GLASS) {
+                            Shadow(
+                                color = palette.accent.copy(alpha = 0.22f),
+                                offset = Offset(0f, 4f),
+                                blurRadius = 16f
+                            )
+                        } else null
+                    )
+                )
+            }
+        }
+    }
+
+    when (style) {
+        StylePreset.MATERIAL -> {
+            Box(modifier.padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.BottomEnd) {
+                content()
+            }
+        }
+        StylePreset.GLASS -> {
+            val shape = RoundedCornerShape(30.dp)
+            val dark = palette.dark
+            Box(
+                modifier = modifier
+                    .padding(bottom = 6.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = palette.accent.copy(alpha = 0.28f),
+                        spotColor = palette.accent.copy(alpha = 0.28f)
+                    )
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(
+                            if (dark) {
+                                listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.055f))
+                            } else {
+                                listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.20f))
+                            }
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (dark) 0.55f else 0.95f),
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = if (dark) 0.30f else 0.55f)
+                            )
+                        ),
+                        shape = shape
+                    )
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = if (dark) 0.20f else 0.44f), Color.Transparent),
+                            center = Offset(w * 0.22f, h * 0.10f),
+                            radius = w * 0.55f
+                        ),
+                        radius = w * 0.55f,
+                        center = Offset(w * 0.22f, h * 0.10f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
+                            center = Offset(w * 0.88f, h * 0.95f),
+                            radius = w * 0.55f
+                        ),
+                        radius = w * 0.55f,
+                        center = Offset(w * 0.88f, h * 0.95f)
+                    )
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 98.dp).padding(horizontal = 20.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    content()
+                }
+            }
+        }
+        StylePreset.NOTHING -> {
+            Column(
+                modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NothingBlinkDot(palette, motion)
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = "PRISM // DOT MATRIX",
+                        color = palette.muted,
+                        fontFamily = DotoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (calc.memorySet) {
+                        Text(
+                            text = "M",
+                            color = palette.accent,
+                            fontFamily = DotoFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = if (calc.justEvaluated) "RESULT" else "INPUT",
+                        color = if (calc.justEvaluated) palette.accent else palette.muted,
+                        fontFamily = DotoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.0.sp
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                content()
+                Spacer(Modifier.height(7.dp))
+                NothingDotWave(
+                    trigger = main + "|" + caption,
+                    accent = palette.accent,
+                    idle = palette.onBackground.copy(alpha = 0.20f),
+                    motion = motion,
+                    modifier = Modifier.fillMaxWidth().height(12.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NothingBlinkDot(palette: PrismColors, motion: MotionLevel) {
+    val transition = rememberInfiniteTransition(label = "nothing-blink")
+    val animated by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.18f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
+        label = "blink-alpha"
+    )
+    val alpha = if (motion == MotionLevel.OFF) 0.85f else animated
+    Canvas(Modifier.size(7.dp)) {
+        drawCircle(color = palette.accent.copy(alpha = alpha), radius = size.minDimension / 2f, center = center)
+    }
+}
+
+@Composable
+private fun NothingDotWave(
+    trigger: Any,
+    accent: Color,
+    idle: Color,
+    motion: MotionLevel,
+    modifier: Modifier = Modifier
+) {
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (motion != MotionLevel.OFF) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(scaledDuration(470, motion), easing = LinearEasing))
+        }
+    }
+    Canvas(modifier) {
+        val count = 28
+        val p = progress.value
+        val waveCenter = -0.15f + p * 1.3f
+        val active = p < 1f && motion != MotionLevel.OFF
+        for (i in 0 until count) {
+            val x = (i + 0.5f) / count * size.width
+            val t = i.toFloat() / (count - 1)
+            val influence = if (active) {
+                (1f - abs(t - waveCenter) * 5.5f).coerceIn(0f, 1f) * (1f - p * 0.3f)
+            } else 0f
+            val radius = 1.25.dp.toPx() + 2.6.dp.toPx() * influence
+            val color = if (influence > 0.12f) accent.copy(alpha = 0.45f + 0.5f * influence) else idle
+            drawCircle(color = color, radius = radius, center = Offset(x, size.height / 2f))
+        }
+    }
+}
+
+private fun displayTransition(style: StylePreset, motion: MotionLevel) =
+    if (motion == MotionLevel.OFF) {
+        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+    } else when (style) {
+        StylePreset.MATERIAL -> {
+            val enter = scaledDuration(270, motion)
+            val exit = scaledDuration(130, motion)
+            (fadeIn(tween(enter)) +
+                slideInVertically(tween(enter, easing = FastOutSlowInEasing)) { it / 3 } +
+                scaleIn(initialScale = 0.90f, animationSpec = tween(enter, easing = FastOutSlowInEasing))) togetherWith
+                (fadeOut(tween(exit)) +
+                    slideOutVertically(tween(exit)) { -it / 5 } +
+                    scaleOut(targetScale = 0.95f, animationSpec = tween(exit)))
+        }
+        StylePreset.GLASS -> {
+            val exit = scaledDuration(150, motion)
+            (fadeIn(tween(scaledDuration(220, motion))) +
+                slideInVertically(spring(dampingRatio = 0.62f, stiffness = 380f)) { it / 2 } +
+                scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f))) togetherWith
+                (fadeOut(tween(exit)) +
+                    slideOutVertically(tween(exit)) { -it / 4 } +
+                    scaleOut(targetScale = 0.86f, animationSpec = tween(exit)))
+        }
+        StylePreset.NOTHING -> {
+            val enter = scaledDuration(190, motion)
+            val exit = scaledDuration(70, motion)
+            (fadeIn(tween(scaledDuration(100, motion))) +
+                slideInVertically(tween(enter, easing = FastOutLinearInEasing)) { it / 2 } +
+                scaleIn(initialScale = 0.86f, animationSpec = tween(enter, easing = FastOutSlowInEasing))) togetherWith
+                (fadeOut(tween(exit)) + slideOutVertically(tween(exit)) { -it / 3 })
+        }
+    }
+
+@Composable
+private fun UtilityRow(
+    calc: CalcState,
+    grouping: Boolean,
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    onOpenHistory: () -> Unit,
+    onOpenUnits: () -> Unit,
+    onOpenCurrency: () -> Unit,
+    onRecallMemory: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        val utilityTint = when (style) {
+            StylePreset.MATERIAL -> palette.muted
+            StylePreset.GLASS -> palette.onBackground.copy(alpha = 0.82f)
+            StylePreset.NOTHING -> palette.onBackground.copy(alpha = 0.80f)
+        }
+        StyleIconButton(
+            style = style,
+            palette = palette,
+            motion = motion,
+            size = 34.dp,
+            onClick = onOpenHistory,
+            description = "История"
+        ) { tint ->
+            Icon(Icons.Rounded.History, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        }
+        StyleIconButton(
+            style = style,
+            palette = palette,
+            motion = motion,
+            size = 34.dp,
+            onClick = onOpenUnits,
+            description = "Конвертер величин"
+        ) { tint ->
+            Icon(Icons.Rounded.Calculate, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        StyleIconButton(
+            style = style,
+            palette = palette,
+            motion = motion,
+            size = 34.dp,
+            onClick = onOpenCurrency,
+            description = "Конвертер валют"
+        ) { tint ->
+            Icon(Icons.Rounded.CurrencyExchange, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (calc.memorySet) {
+            val memoryText = "M " + formatNumberDisplay(
+                try {
+                    rawString(calc.memory)
+                } catch (_: CalcEvalException) {
+                    "0"
+                },
+                grouping
+            )
+            val chipShape = if (style == StylePreset.NOTHING) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
+            val chipBg = when (style) {
+                StylePreset.MATERIAL -> palette.accentSoft
+                StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.12f else 0.40f)
+                StylePreset.NOTHING -> Color.Transparent
+            }
+            val chipBorder = when (style) {
+                StylePreset.MATERIAL -> Color.Transparent
+                StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.30f else 0.75f)
+                StylePreset.NOTHING -> palette.onBackground.copy(alpha = 0.26f)
+            }
+            val chipText = when (style) {
+                StylePreset.MATERIAL -> palette.onAccentSoft
+                StylePreset.GLASS -> palette.keyFuncText
+                StylePreset.NOTHING -> palette.onBackground
+            }
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(chipShape)
+                    .background(chipBg)
+                    .border(1.dp, chipBorder, chipShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
+                    ) { onRecallMemory() }
+                    .semantics {
+                        contentDescription = "Память $memoryText"
+                        role = Role.Button
+                    }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = memoryText,
+                    color = chipText,
+                    fontFamily = familyFor(style),
+                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.Bold else FontWeight.Bold,
+                    fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedKeyEntrance(
+    style: StylePreset,
+    motion: MotionLevel,
+    index: Int,
+    entranceKey: Int,
+    content: @Composable () -> Unit
+) {
+    if (motion == MotionLevel.OFF) {
+        content()
+        return
+    }
+    val progress = remember(entranceKey, style, motion) { Animatable(0f) }
+    LaunchedEffect(entranceKey, style, motion) {
+        val step = when (style) {
+            StylePreset.MATERIAL -> 14
+            StylePreset.GLASS -> 22
+            StylePreset.NOTHING -> 11
+        } * motionFactor(motion)
+        delay((index * step).toLong().coerceAtLeast(0L))
+        val spec: AnimationSpec<Float> = when (style) {
+            StylePreset.MATERIAL -> spring(dampingRatio = 0.68f, stiffness = 360f)
+            StylePreset.GLASS -> spring(dampingRatio = 0.46f, stiffness = 300f)
+            StylePreset.NOTHING -> tween(scaledDuration(150, motion), easing = FastOutLinearInEasing)
+        }
+        progress.animateTo(1f, spec)
+    }
+    val initialScale = when (style) {
+        StylePreset.MATERIAL -> 0.78f
+        StylePreset.GLASS -> 0.50f
+        StylePreset.NOTHING -> 0.20f
+    }
+    val rise = when (style) {
+        StylePreset.MATERIAL -> 14f
+        StylePreset.GLASS -> 22f
+        StylePreset.NOTHING -> 0f
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val raw = progress.value
+            val clamped = raw.coerceIn(0f, 1f)
+            alpha = clamped
+            val scale = initialScale + (1f - initialScale) * raw
+            scaleX = scale
+            scaleY = scale
+            translationY = (1f - clamped) * rise * density
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun CalcKey(
+    spec: CalcKeySpec,
+    keySize: Dp,
+    shape: Shape,
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    enabled: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed && enabled) 1f else 0f,
+        animationSpec = pressSpring(style, motion),
+        label = "key-press"
+    )
+    val pulse = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
+    val isAccentKey = spec.kind == KeyKind.EQUALS || selected
+
+    val interactionModifier = Modifier
+        .clickable(
+            interactionSource = interaction,
+            indication = indication,
+            enabled = enabled
+        ) {
+            if (style == StylePreset.NOTHING && motion != MotionLevel.OFF) {
+                scope.launch {
+                    pulse.snapTo(0f)
+                    pulse.animateTo(1f, tween(scaledDuration(380, motion), easing = LinearEasing))
+                }
+            }
+            onClick()
+        }
+        .semantics {
+            contentDescription = spec.description
+            role = Role.Button
+        }
+
+    when (style) {
+        StylePreset.MATERIAL -> {
+            val scale = 1f - 0.07f * press
+            val bg: Color = when {
+                !enabled -> palette.keyDigit.copy(alpha = 0.42f)
+                spec.kind == KeyKind.EQUALS -> palette.keyEqualStart
+                spec.kind == KeyKind.DIGIT -> palette.keyDigit
+                spec.kind == KeyKind.MEMORY -> palette.keyMemory
+                spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
+                else -> if (selected) palette.accent else palette.keyOp
+            }
+            val textColor: Color = when {
+                !enabled -> palette.muted.copy(alpha = 0.42f)
+                spec.kind == KeyKind.EQUALS -> palette.keyEqualText
+                spec.kind == KeyKind.DIGIT -> palette.keyDigitText
+                spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
+                spec.kind == KeyKind.FUNCTION -> if (spec.accentFunction) palette.accent else palette.keyFuncText
+                else -> if (selected) palette.onAccent else palette.keyOpText
+            }
+            val equalBrush = Brush.verticalGradient(listOf(palette.keyEqualStart, palette.keyEqualEnd))
+            val base = Modifier
+                .size(keySize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .then(
+                    if (spec.kind == KeyKind.EQUALS && enabled) {
+                        Modifier.shadow(
+                            elevation = 5.dp,
+                            shape = shape,
+                            clip = false,
+                            ambientColor = palette.accent.copy(alpha = 0.40f),
+                            spotColor = palette.accent.copy(alpha = 0.40f)
+                        )
+                    } else Modifier
+                )
+                .clip(shape)
+                .then(
+                    if (spec.kind == KeyKind.EQUALS) {
+                        Modifier.background(brush = equalBrush, shape = shape)
+                    } else {
+                        Modifier.background(bg, shape)
+                    }
+                )
+                .then(
+                    if (spec.kind == KeyKind.EQUALS || !enabled) Modifier
+                    else Modifier.border(1.dp, palette.keyBorder, shape)
+                )
+                .then(interactionModifier)
+            Box(base, contentAlignment = Alignment.Center) {
+                KeyLabel(spec, keySize, style, palette, textColor, isAccentKey)
+            }
+        }
+        StylePreset.GLASS -> {
+            val scale = 1f - 0.11f * press
+            val dark = palette.dark
+            val fill: List<Color> = when {
+                !enabled -> listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.025f))
+                spec.kind == KeyKind.EQUALS -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
+                spec.kind == KeyKind.DIGIT -> if (dark) {
+                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.06f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.26f))
+                }
+                spec.kind == KeyKind.MEMORY -> if (dark) {
+                    listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.02f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.12f))
+                }
+                spec.kind == KeyKind.FUNCTION -> when {
+                    selected -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
+                    dark -> listOf(Color.White.copy(alpha = 0.14f), palette.accent.copy(alpha = 0.20f))
+                    else -> listOf(Color.White.copy(alpha = 0.52f), palette.accent.copy(alpha = 0.14f))
+                }
+                else -> when {
+                    selected -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
+                    dark -> listOf(palette.accent.copy(alpha = 0.34f), palette.accent.copy(alpha = 0.14f))
+                    else -> listOf(Color.White.copy(alpha = 0.48f), palette.accent.copy(alpha = 0.22f))
+                }
+            }
+            val textColor: Color = when {
+                !enabled -> palette.muted.copy(alpha = 0.36f)
+                spec.kind == KeyKind.EQUALS -> palette.keyEqualText
+                spec.kind == KeyKind.DIGIT -> palette.keyDigitText
+                spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
+                spec.kind == KeyKind.FUNCTION -> when {
+                    selected -> Color.White
+                    spec.accentFunction -> palette.keyFuncText
+                    else -> palette.onBackground
+                }
+                else -> if (selected) Color.White else palette.keyOpText
+            }
+            val borderTop = if (isAccentKey) 0.82f else if (dark) 0.50f else 0.92f
+            val borderMid = if (isAccentKey) 0.22f else 0.12f
+            val borderBottom = if (isAccentKey) 0.55f else if (dark) 0.28f else 0.58f
+            val glow = if (isAccentKey) palette.accent else palette.accent.copy(alpha = 0.42f)
+            val baseElevation = when (spec.kind) {
+                KeyKind.EQUALS -> 16.dp
+                KeyKind.OPERATOR -> 10.dp
+                KeyKind.MEMORY -> 5.dp
+                else -> 8.dp
+            }
+            val elevation = baseElevation * (1f - 0.55f * press)
+            val base = Modifier
+                .size(keySize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    elevation = if (enabled) elevation else 2.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = glow,
+                    spotColor = glow
+                )
+                .clip(shape)
+                .background(Brush.verticalGradient(fill))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = borderTop),
+                            Color.White.copy(alpha = borderMid),
+                            Color.White.copy(alpha = borderBottom)
+                        )
+                    ),
+                    shape = shape
+                )
+                .then(interactionModifier)
+            Box(base, contentAlignment = Alignment.Center) {
+                Canvas(Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val shift = press * w * 0.10f
+                    val sheenCenter = Offset(w * 0.28f + shift, h * 0.16f + shift * 0.4f)
+                    val sheenAlpha = when {
+                        !enabled -> 0.10f
+                        isAccentKey -> 0.34f
+                        dark -> 0.22f
+                        else -> 0.58f
+                    }
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = sheenAlpha), Color.Transparent),
+                            center = sheenCenter,
+                            radius = w * 0.72f
+                        ),
+                        radius = w * 0.72f,
+                        center = sheenCenter
+                    )
+                    val bounceColor = if (isAccentKey) Color.White else palette.accent
+                    val bounceCenter = Offset(w * 0.76f, h * 0.94f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                bounceColor.copy(alpha = (if (dark) 0.18f else 0.20f) + 0.14f * press),
+                                Color.Transparent
+                            ),
+                            center = bounceCenter,
+                            radius = w * 0.56f
+                        ),
+                        radius = w * 0.56f,
+                        center = bounceCenter
+                    )
+                    if (press > 0.02f) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.16f * press),
+                            radius = w * 0.5f * press,
+                            center = Offset(w / 2f, h / 2f),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
+                KeyLabel(spec, keySize, style, palette, textColor, isAccentKey)
+            }
+        }
+        StylePreset.NOTHING -> {
+            val scale = 1f - 0.085f * press
+            val dark = palette.dark
+            val bg: Color = when {
+                !enabled -> Color.Transparent
+                spec.kind == KeyKind.EQUALS -> palette.accent
+                spec.kind == KeyKind.DIGIT -> palette.keyDigit
+                spec.kind == KeyKind.MEMORY -> palette.keyMemory
+                spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
+                else -> if (selected) palette.accent else palette.keyOp
+            }
+            val textColor: Color = when {
+                !enabled -> palette.muted.copy(alpha = 0.38f)
+                spec.kind == KeyKind.EQUALS -> palette.keyEqualText
+                spec.kind == KeyKind.DIGIT -> palette.keyDigitText
+                spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
+                spec.kind == KeyKind.FUNCTION -> when {
+                    selected -> Color.White
+                    spec.accentFunction -> palette.accent
+                    else -> palette.keyFuncText
+                }
+                else -> if (selected) Color.White else palette.keyOpText
+            }
+            val borderColor = when {
+                !enabled -> palette.onBackground.copy(alpha = 0.08f)
+                spec.kind == KeyKind.FUNCTION || spec.kind == KeyKind.MEMORY -> palette.onBackground.copy(alpha = if (dark) 0.30f else 0.22f)
+                spec.kind == KeyKind.DIGIT -> palette.keyBorder
+                else -> Color.Transparent
+            }
+            val borderWidth = when {
+                !enabled -> 1.dp
+                spec.kind == KeyKind.FUNCTION || spec.kind == KeyKind.MEMORY -> 1.2.dp
+                spec.kind == KeyKind.DIGIT -> 1.dp
+                else -> 0.dp
+            }
+            val base = Modifier
+                .size(keySize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(shape)
+                .background(bg, shape)
+                .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier)
+                .then(interactionModifier)
+            Box(base, contentAlignment = Alignment.Center) {
+                val p = pulse.value
+                if (p > 0f && p < 1f) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val minDim = kotlin.math.min(size.width, size.height)
+                        val radius = minDim * (0.30f + 0.26f * p)
+                        drawCircle(
+                            color = palette.accent.copy(alpha = (1f - p) * 0.85f),
+                            radius = radius,
+                            center = center,
+                            style = Stroke(width = 1.8.dp.toPx() * (1f - p) + 0.5f)
+                        )
+                        drawCircle(
+                            color = palette.accent.copy(alpha = (1f - p) * 0.32f),
+                            radius = radius * 0.70f,
+                            center = center,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+                KeyLabel(spec, keySize, style, palette, textColor, isAccentKey)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyLabel(
+    spec: CalcKeySpec,
+    keySize: Dp,
+    style: StylePreset,
+    palette: PrismColors,
+    color: Color,
+    isAccentKey: Boolean
+) {
+    val factor = (keySize.value / 74f).coerceIn(0.84f, 1.10f)
+    if (spec.icon) {
+        Icon(
+            imageVector = Icons.Rounded.Backspace,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(keySize * 0.36f)
+        )
+        return
+    }
+    val baseSize: Float = when (spec.kind) {
+        KeyKind.MEMORY -> if (style == StylePreset.NOTHING) 16.5f else 16f
+        KeyKind.EQUALS -> if (style == StylePreset.NOTHING) 32f else 33f
+        KeyKind.OPERATOR -> if (style == StylePreset.NOTHING) 31f else 30f
+        KeyKind.FUNCTION -> when (spec.id) {
+            "sign" -> if (style == StylePreset.NOTHING) 25f else 26f
+            else -> if (style == StylePreset.NOTHING) 22f else 22.5f
+        }
+        KeyKind.DIGIT -> if (style == StylePreset.NOTHING) 31f else 29f
+    }
+    val weight = when {
+        style == StylePreset.NOTHING && spec.kind == KeyKind.MEMORY -> FontWeight.SemiBold
+        style == StylePreset.NOTHING && spec.kind == KeyKind.FUNCTION -> FontWeight.Bold
+        style == StylePreset.NOTHING -> FontWeight.Black
+        spec.kind == KeyKind.EQUALS -> FontWeight.ExtraBold
+        spec.kind == KeyKind.MEMORY -> FontWeight.Bold
+        else -> FontWeight.Bold
+    }
+    val textStyle = if (style == StylePreset.GLASS) {
+        TextStyle(
+            shadow = Shadow(
+                color = if (isAccentKey) Color.Black.copy(alpha = 0.22f) else palette.onBackground.copy(alpha = 0.16f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 5f
+            )
+        )
+    } else TextStyle.Default
+    Text(
+        text = spec.label,
+        color = color,
+        fontFamily = familyFor(style),
+        fontWeight = weight,
+        fontSize = (baseSize * factor).sp,
+        letterSpacing = if (style == StylePreset.NOTHING && spec.kind == KeyKind.MEMORY) 0.3.sp else 0.sp,
+        maxLines = 1,
+        softWrap = false,
+        textAlign = TextAlign.Center,
+        style = textStyle
+    )
+}
