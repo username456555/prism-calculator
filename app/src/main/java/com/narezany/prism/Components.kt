@@ -78,19 +78,31 @@ import kotlin.math.sin
 const val GLASS_BACKDROP_KEY = "glass"
 
 @Composable
+fun StyleBackdrop(
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    modifier: Modifier = Modifier
+) {
+    when (style) {
+        StylePreset.GLASS -> GlassBackdrop(palette, motion, modifier)
+        StylePreset.NOTHING -> NothingDotGrid(palette, motion, modifier)
+        StylePreset.MATERIAL -> Unit
+    }
+}
+
+@Composable
 fun StyleBackground(
     style: StylePreset,
     palette: PrismColors,
     motion: MotionLevel,
+    wallpaper: WallpaperPreset = WallpaperPreset.STYLE,
+    wallpaperUri: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(modifier.fillMaxSize().background(palette.background)) {
-        when (style) {
-            StylePreset.GLASS -> GlassBackdrop(palette, motion, Modifier.matchParentSize())
-            StylePreset.NOTHING -> NothingDotGrid(palette, motion, Modifier.matchParentSize())
-            StylePreset.MATERIAL -> Unit
-        }
+        WallpaperLayer(wallpaper, wallpaperUri, style, palette, motion, Modifier.matchParentSize())
         content()
     }
 }
@@ -161,13 +173,12 @@ fun GlassBackdrop(palette: PrismColors, motion: MotionLevel, modifier: Modifier 
     }
     val transition = rememberInfiniteTransition(label = "glass-backdrop")
     val period = if (motion == MotionLevel.SUBTLE) 30000 else 19000
-    val animated by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart),
         label = "glass-phase"
     )
-    val phase = if (motion == MotionLevel.OFF) 0.2f else animated
     val amplitude = when (motion) {
         MotionLevel.FULL -> 1f
         MotionLevel.SUBTLE -> 0.45f
@@ -181,6 +192,7 @@ fun GlassBackdrop(palette: PrismColors, motion: MotionLevel, modifier: Modifier 
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val phase = if (motion == MotionLevel.OFF) 0.2f else phaseState.value
                     val angle = phase * 2f * PI.toFloat()
                     scaleX = 1.38f + 0.10f * sin(angle + 0.6f) * amplitude
                     scaleY = 1.38f + 0.10f * cos(angle * 1.1f) * amplitude
@@ -196,6 +208,7 @@ fun GlassBackdrop(palette: PrismColors, motion: MotionLevel, modifier: Modifier 
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val phase = if (motion == MotionLevel.OFF) 0.2f else phaseState.value
                     val angle = phase * 2f * PI.toFloat()
                     scaleX = 1.34f + 0.12f * cos(angle * 1.2f + 0.4f) * amplitude
                     scaleY = 1.34f + 0.12f * sin(angle * 0.8f + 1.2f) * amplitude
@@ -223,14 +236,14 @@ fun NothingDotGrid(palette: PrismColors, motion: MotionLevel, modifier: Modifier
         ShaderBrush(ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
     }
     val transition = rememberInfiniteTransition(label = "nothing-grid")
-    val blink by transition.animateFloat(
+    val blinkState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1900, easing = LinearEasing), RepeatMode.Reverse),
         label = "grid-blink"
     )
-    val pulse = if (motion == MotionLevel.OFF) 0.45f else blink
     Canvas(modifier) {
+        val pulse = if (motion == MotionLevel.OFF) 0.45f else blinkState.value
         val step = tilePx.toFloat()
         drawRect(brush = tileBrush)
         val cols = (size.width / step).toInt() + 1

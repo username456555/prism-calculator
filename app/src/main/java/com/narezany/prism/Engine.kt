@@ -1,5 +1,6 @@
 package com.narezany.prism
 
+import androidx.compose.runtime.Immutable
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -29,12 +30,14 @@ sealed interface CalcAction {
     data class RecallValue(val raw: String) : CalcAction
 }
 
+@Immutable
 data class HistoryEntry(
     val expression: String,
     val resultRaw: String,
     val time: Long = 0L
 )
 
+@Immutable
 data class CalcState(
     val tokens: List<String> = emptyList(),
     val input: String = "",

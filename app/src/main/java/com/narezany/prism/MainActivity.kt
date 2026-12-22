@@ -83,7 +83,7 @@ private fun PrismApp(window: Window) {
     val sound = remember { ClickSound() }
 
     var settings by remember { mutableStateOf(prefs.loadSettings()) }
-    var calc by remember {
+    val calcState = remember {
         mutableStateOf(
             CalcState(
                 memory = prefs.memory,
@@ -128,33 +128,76 @@ private fun PrismApp(window: Window) {
         controller.isAppearanceLightNavigationBars = !dark
     }
 
-    val feedback: () -> Unit = {
-        if (settings.haptics) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
-        if (settings.sound) {
-            sound.click()
-        }
-    }
-
-    val applyAction: (CalcAction) -> Unit = { action ->
-        val previous = calc
-        val next = reduce(previous, action, grouping = settings.grouping)
-        calc = next
-        if (next.memory != previous.memory || next.memorySet != previous.memorySet) {
-            prefs.memory = next.memory
-            prefs.memorySet = next.memorySet
-        }
-        if (next.history != previous.history) {
-            prefs.saveHistory(next.history)
+    val feedback: () -> Unit = remember(view, sound) {
+        {
+            if (settings.haptics) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (settings.sound) {
+                sound.click()
+            }
         }
     }
 
-    val onSettingsChange: (CalcSettings) -> Unit = { next ->
-        val styleChanged = next.style != settings.style
-        settings = next
-        prefs.saveSettings(next)
-        if (styleChanged) entranceKey += 1
+    val applyAction: (CalcAction) -> Unit = remember(prefs, calcState) {
+        { action ->
+            val previous = calcState.value
+            val next = reduce(previous, action, grouping = settings.grouping)
+            calcState.value = next
+            if (next.memory != previous.memory || next.memorySet != previous.memorySet) {
+                prefs.memory = next.memory
+                prefs.memorySet = next.memorySet
+            }
+            if (next.history != previous.history) {
+                prefs.saveHistory(next.history)
+            }
+        }
+    }
+
+    val handleAction: (CalcAction) -> Unit = remember(feedback, applyAction) {
+        { action ->
+            feedback()
+            applyAction(action)
+        }
+    }
+
+    val onSettingsChange: (CalcSettings) -> Unit = remember(prefs) {
+        { next ->
+            val previous = settings
+            val styleChanged = next.style != previous.style
+            val entranceChanged = next.entrance != previous.entrance || next.entranceSpeed != previous.entranceSpeed
+            settings = next
+            prefs.saveSettings(next)
+            if (styleChanged || entranceChanged) entranceKey += 1
+        }
+    }
+
+    val openHistory: () -> Unit = remember(feedback) {
+        {
+            feedback()
+            panel = UtilityPanel.HISTORY
+        }
+    }
+    val openUnits: () -> Unit = remember(feedback) {
+        {
+            feedback()
+            panel = UtilityPanel.UNITS
+        }
+    }
+    val openCurrency: () -> Unit = remember(feedback) {
+        {
+            feedback()
+            panel = UtilityPanel.CURRENCY
+        }
+    }
+    val openSettings: () -> Unit = remember(feedback) {
+        {
+            feedback()
+            screen = RootScreen.SETTINGS
+        }
+    }
+    val closeSettings: () -> Unit = remember {
+        { screen = RootScreen.CALCULATOR }
     }
 
     BackHandler(enabled = panel != null || screen == RootScreen.SETTINGS) {
@@ -184,37 +227,22 @@ private fun PrismApp(window: Window) {
             ) { target ->
                 when (target) {
                     RootScreen.CALCULATOR -> CalculatorScreen(
-                        calc = calc,
+                        calcState = calcState,
                         settings = settings,
                         palette = palette,
                         entranceKey = entranceKey,
-                        onAction = { action ->
-                            feedback()
-                            applyAction(action)
-                        },
-                        onOpenHistory = {
-                            feedback()
-                            panel = UtilityPanel.HISTORY
-                        },
-                        onOpenUnits = {
-                            feedback()
-                            panel = UtilityPanel.UNITS
-                        },
-                        onOpenCurrency = {
-                            feedback()
-                            panel = UtilityPanel.CURRENCY
-                        },
-                        onOpenSettings = {
-                            feedback()
-                            screen = RootScreen.SETTINGS
-                        }
+                        onAction = handleAction,
+                        onOpenHistory = openHistory,
+                        onOpenUnits = openUnits,
+                        onOpenCurrency = openCurrency,
+                        onOpenSettings = openSettings
                     )
 
                     RootScreen.SETTINGS -> SettingsScreen(
                         settings = settings,
                         palette = palette,
                         onSettingsChange = onSettingsChange,
-                        onBack = { screen = RootScreen.CALCULATOR },
+                        onBack = closeSettings,
                         onFeedback = feedback
                     )
                 }
@@ -222,12 +250,12 @@ private fun PrismApp(window: Window) {
 
             UtilityOverlay(
                 panel = panel,
-                calc = calc,
+                calcState = calcState,
                 settings = settings,
                 palette = palette,
                 onDismiss = { panel = null },
                 onClearHistory = {
-                    calc = calc.copy(history = emptyList())
+                    calcState.value = calcState.value.copy(history = emptyList())
                     prefs.saveHistory(emptyList())
                 },
                 onPickHistory = { entry ->

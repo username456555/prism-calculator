@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +84,7 @@ enum class UtilityPanel { HISTORY, UNITS, CURRENCY }
 @Composable
 fun UtilityOverlay(
     panel: UtilityPanel?,
-    calc: CalcState,
+    calcState: State<CalcState>,
     settings: CalcSettings,
     palette: PrismColors,
     onDismiss: () -> Unit,
@@ -122,7 +123,7 @@ fun UtilityOverlay(
         ) {
             PanelSurface(
                 panel = activePanel,
-                calc = calc,
+                calcState = calcState,
                 settings = settings,
                 palette = palette,
                 onDismiss = onDismiss,
@@ -160,7 +161,7 @@ private fun panelExit(style: StylePreset, motion: MotionLevel): ExitTransition {
 @Composable
 private fun PanelSurface(
     panel: UtilityPanel,
-    calc: CalcState,
+    calcState: State<CalcState>,
     settings: CalcSettings,
     palette: PrismColors,
     onDismiss: () -> Unit,
@@ -168,6 +169,7 @@ private fun PanelSurface(
     onPickHistory: (HistoryEntry) -> Unit,
     onFeedback: () -> Unit
 ) {
+    val calc = calcState.value
     val style = settings.style
     val motion = settings.motion
     val dark = palette.dark
@@ -219,12 +221,22 @@ private fun PanelSurface(
             .fillMaxWidth()
             .fillMaxHeight(heightFraction)
             .clip(shape)
-            .background(palette.background)
+            .then(
+                if (settings.wallpaper == WallpaperPreset.STYLE) Modifier.background(palette.background)
+                else Modifier
+            )
     }
 
     Box(container) {
         if (style == StylePreset.GLASS) {
-            GlassBackdrop(palette, motion, Modifier.matchParentSize())
+            WallpaperLayer(
+                wallpaper = settings.wallpaper,
+                wallpaperUri = settings.wallpaperUri,
+                style = style,
+                palette = palette,
+                motion = motion,
+                modifier = Modifier.matchParentSize()
+            )
             Box(
                 Modifier
                     .matchParentSize()
@@ -240,7 +252,21 @@ private fun PanelSurface(
             )
         }
         if (style == StylePreset.NOTHING) {
-            NothingDotGrid(palette, motion, Modifier.matchParentSize())
+            WallpaperLayer(
+                wallpaper = settings.wallpaper,
+                wallpaperUri = settings.wallpaperUri,
+                style = style,
+                palette = palette,
+                motion = motion,
+                modifier = Modifier.matchParentSize()
+            )
+            if (settings.wallpaper != WallpaperPreset.STYLE) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(palette.background.copy(alpha = if (dark) 0.40f else 0.46f))
+                )
+            }
         }
 
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {

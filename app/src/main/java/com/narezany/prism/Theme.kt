@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
@@ -43,6 +44,7 @@ fun colorHue(color: Color): Float {
     return hsv[0]
 }
 
+@Immutable
 data class PrismColors(
     val style: StylePreset,
     val dark: Boolean,

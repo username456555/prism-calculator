@@ -1,6 +1,9 @@
 package com.narezany.prism
 
+import android.content.Intent
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,6 +13,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,6 +58,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -74,8 +81,20 @@ fun SettingsScreen(
 ) {
     val style = settings.style
     val motion = settings.motion
+    val context = LocalContext.current
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Throwable) {
+            }
+            onFeedback()
+            onSettingsChange(settings.copy(wallpaper = WallpaperPreset.CUSTOM, wallpaperUri = uri.toString()))
+        }
+    }
+    val pickPhoto: () -> Unit = { photoPicker.launch(arrayOf("image/*")) }
 
-    StyleBackground(style, palette, motion) {
+    StyleBackground(style, palette, motion, settings.wallpaper, settings.wallpaperUri) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -177,6 +196,153 @@ fun SettingsScreen(
                     fontFamily = familyFor(style),
                     fontWeight = FontWeight.Medium,
                     fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+
+            SectionTitle("Обои", style, palette)
+            StyleCard(style, palette) {
+                Text(
+                    text = "Фон приложения",
+                    color = palette.onBackground,
+                    fontFamily = familyFor(style),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (style == StylePreset.NOTHING) 15.sp else 15.5.sp
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Пресеты или своё фото из галереи. Стиль клавиш остаётся прежним.",
+                    color = palette.muted,
+                    fontFamily = familyFor(style),
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                WallpaperPreset.entries.toList().chunked(3).forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { preset ->
+                            WallpaperChoice(
+                                preset = preset,
+                                selected = settings.wallpaper == preset,
+                                settings = settings,
+                                palette = palette,
+                                style = style,
+                                motion = motion,
+                                onClick = {
+                                    if (preset == WallpaperPreset.CUSTOM && settings.wallpaperUri == null) {
+                                        pickPhoto()
+                                    } else {
+                                        onFeedback()
+                                        onSettingsChange(settings.copy(wallpaper = preset))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (rowIndex == 0) Spacer(Modifier.height(8.dp))
+                }
+                if (settings.wallpaper == WallpaperPreset.CUSTOM) {
+                    Spacer(Modifier.height(12.dp))
+                    PillButton(
+                        text = if (settings.wallpaperUri == null) "Выбрать фото" else "Выбрать другое фото",
+                        style = style,
+                        palette = palette,
+                        motion = motion,
+                        onClick = pickPhoto
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Фото хранится только на устройстве и не отправляется в сеть.",
+                        color = palette.muted,
+                        fontFamily = familyFor(style),
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (style == StylePreset.NOTHING) 11.5.sp else 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+
+            SectionTitle("Появление", style, palette)
+            StyleCard(style, palette) {
+                Text(
+                    text = "Анимация клавиш",
+                    color = palette.onBackground,
+                    fontFamily = familyFor(style),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (style == StylePreset.NOTHING) 15.sp else 15.5.sp
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Как клавиши появляются при запуске и возврате из настроек.",
+                    color = palette.muted,
+                    fontFamily = familyFor(style),
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                EntranceStyle.entries.toList().chunked(3).forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { option ->
+                            EntranceChoice(
+                                option = option,
+                                selected = settings.entrance == option,
+                                style = style,
+                                palette = palette,
+                                motion = motion,
+                                onSelect = {
+                                    onFeedback()
+                                    onSettingsChange(settings.copy(entrance = option))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (rowIndex == 0) Spacer(Modifier.height(8.dp))
+                }
+                if (settings.entrance != EntranceStyle.NONE) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "Скорость",
+                        color = palette.onBackground,
+                        fontFamily = familyFor(style),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (style == StylePreset.NOTHING) 14.sp else 14.5.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SegmentedControl(
+                        options = EntranceSpeed.entries.map { it.title },
+                        selectedIndex = settings.entranceSpeed.ordinal,
+                        onSelect = { index ->
+                            onFeedback()
+                            onSettingsChange(settings.copy(entranceSpeed = EntranceSpeed.entries[index]))
+                        },
+                        style = style,
+                        palette = palette,
+                        motion = motion
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (motion == MotionLevel.OFF) {
+                        "Сейчас движение выключено — анимации появления не проигрываются."
+                    } else {
+                        "«Стиль» повторяет фирменное появление выбранного оформления."
+                    },
+                    color = palette.muted,
+                    fontFamily = familyFor(style),
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp,
+                    lineHeight = 17.sp
                 )
             }
             Spacer(Modifier.height(20.dp))
@@ -965,6 +1131,268 @@ private fun ShapeChoice(
             maxLines = 1,
             softWrap = false,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun WallpaperChoice(
+    preset: WallpaperPreset,
+    selected: Boolean,
+    settings: CalcSettings,
+    palette: PrismColors,
+    style: StylePreset,
+    motion: MotionLevel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = when (style) {
+        StylePreset.MATERIAL -> RoundedCornerShape(16.dp)
+        StylePreset.GLASS -> RoundedCornerShape(18.dp)
+        StylePreset.NOTHING -> RoundedCornerShape(3.dp)
+    }
+    val previewShape = when (style) {
+        StylePreset.NOTHING -> RoundedCornerShape(2.dp)
+        else -> RoundedCornerShape(11.dp)
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = pressSpring(style, motion),
+        label = "wallpaper-press"
+    )
+    val scale = 1f - 0.05f * press
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) palette.accent else when (style) {
+            StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.28f else 0.65f)
+            StylePreset.NOTHING -> palette.onBackground.copy(alpha = 0.22f)
+            else -> palette.outline.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(scaledDuration(200, motion)),
+        label = "wallpaper-border"
+    )
+    val cardBg = when (style) {
+        StylePreset.MATERIAL -> palette.surfaceHigh
+        StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.10f else 0.34f)
+        StylePreset.NOTHING -> palette.surfaceHigh
+    }
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(cardBg)
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton,
+                interactionSource = interaction,
+                indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
+            )
+            .semantics { contentDescription = "Обои ${preset.title}" }
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(previewShape)
+        ) {
+            when (preset) {
+                WallpaperPreset.STYLE -> StyleBackground(
+                    style = style,
+                    palette = palette,
+                    motion = MotionLevel.OFF,
+                    wallpaper = WallpaperPreset.STYLE,
+                    wallpaperUri = null,
+                    modifier = Modifier.matchParentSize()
+                ) {}
+                WallpaperPreset.CUSTOM -> {
+                    val bitmap = rememberWallpaperBitmap(settings.wallpaperUri)
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(palette.accentSoft, palette.accent.copy(alpha = 0.70f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = textOn(palette.accent),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                else -> WallpaperLayer(
+                    wallpaper = preset,
+                    wallpaperUri = null,
+                    style = style,
+                    palette = palette,
+                    motion = MotionLevel.OFF,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = palette.onAccent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = preset.title,
+            color = if (selected) palette.onBackground else palette.onBackground.copy(alpha = 0.85f),
+            fontFamily = familyFor(style),
+            fontWeight = if (style == StylePreset.NOTHING) FontWeight.SemiBold else FontWeight.Bold,
+            fontSize = if (style == StylePreset.NOTHING) 11.5.sp else 12.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun EntranceChoice(
+    option: EntranceStyle,
+    selected: Boolean,
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = when (style) {
+        StylePreset.MATERIAL -> RoundedCornerShape(14.dp)
+        StylePreset.GLASS -> RoundedCornerShape(16.dp)
+        StylePreset.NOTHING -> RoundedCornerShape(3.dp)
+    }
+    val bg by animateColorAsState(
+        targetValue = if (selected) {
+            when (style) {
+                StylePreset.MATERIAL -> palette.accentSoft
+                StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.20f else 0.46f)
+                StylePreset.NOTHING -> palette.accentSoft
+            }
+        } else Color.Transparent,
+        animationSpec = tween(scaledDuration(200, motion)),
+        label = "entrance-bg"
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) palette.accent.copy(alpha = 0.75f) else when (style) {
+            StylePreset.GLASS -> Color.White.copy(alpha = if (palette.dark) 0.20f else 0.50f)
+            StylePreset.NOTHING -> palette.onBackground.copy(alpha = 0.20f)
+            else -> palette.outline.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(scaledDuration(200, motion)),
+        label = "entrance-border"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .selectable(
+                selected = selected,
+                onClick = onSelect,
+                role = Role.RadioButton,
+                interactionSource = interaction,
+                indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
+            )
+            .semantics { contentDescription = "Появление: ${option.title}" },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = option.title,
+            color = if (selected) palette.onBackground else palette.muted,
+            fontFamily = familyFor(style),
+            fontWeight = if (style == StylePreset.NOTHING) FontWeight.SemiBold else FontWeight.Bold,
+            fontSize = if (style == StylePreset.NOTHING) 11.5.sp else 12.sp,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun PillButton(
+    text: String,
+    style: StylePreset,
+    palette: PrismColors,
+    motion: MotionLevel,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = pressSpring(style, motion),
+        label = "pill-press"
+    )
+    val scale = 1f - 0.04f * press
+    val shape = buttonShape(style)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(palette.accent)
+            .clickable(
+                interactionSource = interaction,
+                indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
+            ) { onClick() }
+            .semantics {
+                contentDescription = text
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = palette.onAccent,
+            fontFamily = familyFor(style),
+            fontWeight = FontWeight.Bold,
+            fontSize = if (style == StylePreset.NOTHING) 13.sp else 13.5.sp,
+            letterSpacing = if (style == StylePreset.NOTHING) 0.6.sp else 0.sp,
+            maxLines = 1
         )
     }
 }

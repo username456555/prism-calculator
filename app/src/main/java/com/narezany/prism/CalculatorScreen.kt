@@ -1,6 +1,5 @@
 package com.narezany.prism
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -14,13 +13,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -55,7 +47,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +67,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -89,13 +85,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class KeyKind { DIGIT, FUNCTION, OPERATOR, EQUALS, MEMORY }
 
+@Immutable
 data class CalcKeySpec(
     val id: String,
     val label: String,
@@ -149,7 +143,7 @@ private val memoryKeys: List<CalcKeySpec> = listOf(
 
 @Composable
 fun CalculatorScreen(
-    calc: CalcState,
+    calcState: State<CalcState>,
     settings: CalcSettings,
     palette: PrismColors,
     entranceKey: Int,
@@ -161,7 +155,13 @@ fun CalculatorScreen(
 ) {
     val style = settings.style
     val motion = settings.motion
-    StyleBackground(style, palette, motion) {
+    val resolvedShape = remember(style, settings.shape) { keyShape(style, settings.shape) }
+    // Only these small derived values are read here, so typing a digit does not recompose the keypad.
+    val memorySet by remember(calcState) { derivedStateOf { calcState.value.memorySet } }
+    val errorFree by remember(calcState) { derivedStateOf { calcState.value.error == null } }
+    val activeOp by remember(calcState) { derivedStateOf { activeOperator(calcState.value) } }
+
+    StyleBackground(style, palette, motion, settings.wallpaper, settings.wallpaperUri) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -196,7 +196,7 @@ fun CalculatorScreen(
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     DisplayArea(
-                        calc = calc,
+                        calcState = calcState,
                         grouping = settings.grouping,
                         style = style,
                         palette = palette,
@@ -205,7 +205,7 @@ fun CalculatorScreen(
                     )
                 }
                 UtilityRow(
-                    calc = calc,
+                    calcState = calcState,
                     grouping = settings.grouping,
                     style = style,
                     palette = palette,
@@ -222,43 +222,56 @@ fun CalculatorScreen(
                 ) {
                     memoryKeys.forEachIndexed { index, spec ->
                         val enabled = when (spec.action) {
-                            CalcAction.MemoryClear, CalcAction.MemoryRecall -> calc.memorySet
-                            else -> calc.error == null
+                            CalcAction.MemoryClear, CalcAction.MemoryRecall -> memorySet
+                            else -> errorFree
                         }
-                        AnimatedKeyEntrance(style, motion, index, entranceKey) {
+                        AnimatedKeyEntrance(
+                            style = style,
+                            motion = motion,
+                            index = index,
+                            entranceKey = entranceKey,
+                            entrance = settings.entrance,
+                            speed = settings.entranceSpeed
+                        ) {
                             CalcKey(
                                 spec = spec,
                                 keySize = keySize,
-                                shape = keyShape(style, settings.shape),
+                                shape = resolvedShape,
                                 style = style,
                                 palette = palette,
                                 motion = motion,
                                 enabled = enabled,
                                 selected = false,
-                                onClick = { onAction(spec.action) }
+                                onAction = onAction
                             )
                         }
                     }
                 }
                 Spacer(Modifier.height(gap))
-                val active = activeOperator(calc)
                 Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                     keypadRows.forEachIndexed { rowIndex, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                             row.forEachIndexed { colIndex, spec ->
                                 val index = 4 + rowIndex * 4 + colIndex
-                                val selected = spec.op != null && spec.op == active
-                                AnimatedKeyEntrance(style, motion, index, entranceKey) {
+                                val selected = spec.op != null && spec.op == activeOp
+                                AnimatedKeyEntrance(
+                                    style = style,
+                                    motion = motion,
+                                    index = index,
+                                    entranceKey = entranceKey,
+                                    entrance = settings.entrance,
+                                    speed = settings.entranceSpeed
+                                ) {
                                     CalcKey(
                                         spec = spec,
                                         keySize = keySize,
-                                        shape = keyShape(style, settings.shape),
+                                        shape = resolvedShape,
                                         style = style,
                                         palette = palette,
                                         motion = motion,
                                         enabled = true,
                                         selected = selected,
-                                        onClick = { onAction(spec.action) }
+                                        onAction = onAction
                                     )
                                 }
                             }
@@ -319,13 +332,14 @@ private fun mainTextSize(text: String, style: StylePreset, isError: Boolean): Te
 
 @Composable
 private fun DisplayArea(
-    calc: CalcState,
+    calcState: State<CalcState>,
     grouping: Boolean,
     style: StylePreset,
     palette: PrismColors,
     motion: MotionLevel,
     modifier: Modifier = Modifier
 ) {
+    val calc = calcState.value
     val main = mainDisplay(calc, grouping)
     val caption = captionDisplay(calc, grouping)
     val isError = calc.error != null
@@ -333,62 +347,58 @@ private fun DisplayArea(
     val family = familyFor(style)
     val mainColor = if (isError) palette.accent else palette.onBackground
 
+    // The result pops once on "=" (or error); digits update instantly with no transition overhead.
+    val pop = remember { Animatable(1f) }
+    val evaluated = calc.justEvaluated
+    val error = calc.error
+    LaunchedEffect(evaluated, error) {
+        if ((evaluated || error != null) && motion != MotionLevel.OFF) {
+            pop.snapTo(0.90f)
+            pop.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 430f))
+        }
+    }
+
     val content: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val p = pop.value
+                    scaleX = p
+                    scaleY = p
+                    transformOrigin = TransformOrigin(1f, 1f)
+                },
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.Bottom
         ) {
-            AnimatedContent(
-                targetState = caption,
-                transitionSpec = {
-                    if (motion == MotionLevel.OFF) {
-                        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-                    } else {
-                        (fadeIn(tween(scaledDuration(200, motion))) + slideInVertically(tween(scaledDuration(240, motion))) { it / 3 }) togetherWith
-                            (fadeOut(tween(scaledDuration(120, motion))) + slideOutVertically(tween(scaledDuration(140, motion))) { -it / 3 })
-                    }
-                },
-                contentAlignment = Alignment.CenterEnd,
-                label = "caption"
-            ) { text ->
-                Text(
-                    text = text,
-                    color = if (style == StylePreset.NOTHING) palette.muted else palette.muted,
-                    fontFamily = family,
-                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.SemiBold else FontWeight.Bold,
-                    fontSize = if (style == StylePreset.NOTHING) 15.sp else 17.sp,
-                    letterSpacing = if (style == StylePreset.NOTHING) 0.6.sp else 0.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            Text(
+                text = caption,
+                color = palette.muted,
+                fontFamily = family,
+                fontWeight = if (style == StylePreset.NOTHING) FontWeight.SemiBold else FontWeight.Bold,
+                fontSize = if (style == StylePreset.NOTHING) 15.sp else 17.sp,
+                letterSpacing = if (style == StylePreset.NOTHING) 0.6.sp else 0.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(2.dp))
-            AnimatedContent(
-                targetState = main,
-                transitionSpec = { displayTransition(style, motion) },
-                contentAlignment = Alignment.CenterEnd,
-                label = "main-display"
-            ) { text ->
-                val size = mainTextSize(text, style, isError)
-                Text(
-                    text = text,
-                    color = mainColor,
-                    fontFamily = family,
-                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.Black else FontWeight.Bold,
-                    fontSize = size,
-                    lineHeight = size * 1.08f,
-                    letterSpacing = if (style == StylePreset.NOTHING) 0.5.sp else (-0.6).sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            Text(
+                text = main,
+                color = mainColor,
+                fontFamily = family,
+                fontWeight = if (style == StylePreset.NOTHING) FontWeight.Black else FontWeight.Bold,
+                fontSize = mainSize,
+                lineHeight = mainSize * 1.08f,
+                letterSpacing = if (style == StylePreset.NOTHING) 0.5.sp else (-0.6).sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -520,8 +530,13 @@ private fun DisplayArea(
                 Spacer(Modifier.height(6.dp))
                 content()
                 Spacer(Modifier.height(7.dp))
+                val waveTrigger: Any? = when {
+                    calc.error != null -> "err:" + calc.error
+                    calc.justEvaluated -> "eq:" + (calc.lastExpression ?: main)
+                    else -> null
+                }
                 NothingDotWave(
-                    trigger = main + "|" + caption,
+                    trigger = waveTrigger,
                     accent = palette.accent,
                     idle = palette.onBackground.copy(alpha = 0.20f),
                     motion = motion,
@@ -536,21 +551,21 @@ private fun DisplayArea(
 @Composable
 private fun NothingBlinkDot(palette: PrismColors, motion: MotionLevel) {
     val transition = rememberInfiniteTransition(label = "nothing-blink")
-    val animated by transition.animateFloat(
+    val alphaState = transition.animateFloat(
         initialValue = 1f,
         targetValue = 0.18f,
         animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
         label = "blink-alpha"
     )
-    val alpha = if (motion == MotionLevel.OFF) 0.85f else animated
     Canvas(Modifier.size(7.dp)) {
+        val alpha = if (motion == MotionLevel.OFF) 0.85f else alphaState.value
         drawCircle(color = palette.accent.copy(alpha = alpha), radius = size.minDimension / 2f, center = center)
     }
 }
 
 @Composable
 private fun NothingDotWave(
-    trigger: Any,
+    trigger: Any?,
     accent: Color,
     idle: Color,
     motion: MotionLevel,
@@ -558,9 +573,11 @@ private fun NothingDotWave(
 ) {
     val progress = remember { Animatable(1f) }
     LaunchedEffect(trigger) {
-        if (motion != MotionLevel.OFF) {
+        if (trigger != null && motion != MotionLevel.OFF) {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(scaledDuration(470, motion), easing = LinearEasing))
+        } else {
+            progress.snapTo(1f)
         }
     }
     Canvas(modifier) {
@@ -581,41 +598,9 @@ private fun NothingDotWave(
     }
 }
 
-private fun displayTransition(style: StylePreset, motion: MotionLevel) =
-    if (motion == MotionLevel.OFF) {
-        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
-    } else when (style) {
-        StylePreset.MATERIAL -> {
-            val exit = scaledDuration(120, motion)
-            (fadeIn(tween(scaledDuration(160, motion))) +
-                slideInVertically(spring(dampingRatio = 0.66f, stiffness = 360f)) { it / 3 } +
-                scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f))) togetherWith
-                (fadeOut(tween(exit)) +
-                    slideOutVertically(tween(exit)) { -it / 6 } +
-                    scaleOut(targetScale = 0.92f, animationSpec = tween(exit)))
-        }
-        StylePreset.GLASS -> {
-            val exit = scaledDuration(150, motion)
-            (fadeIn(tween(scaledDuration(220, motion))) +
-                slideInVertically(spring(dampingRatio = 0.62f, stiffness = 380f)) { it / 2 } +
-                scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f))) togetherWith
-                (fadeOut(tween(exit)) +
-                    slideOutVertically(tween(exit)) { -it / 4 } +
-                    scaleOut(targetScale = 0.86f, animationSpec = tween(exit)))
-        }
-        StylePreset.NOTHING -> {
-            val enter = scaledDuration(190, motion)
-            val exit = scaledDuration(70, motion)
-            (fadeIn(tween(scaledDuration(100, motion))) +
-                slideInVertically(tween(enter, easing = FastOutLinearInEasing)) { it / 2 } +
-                scaleIn(initialScale = 0.86f, animationSpec = tween(enter, easing = FastOutSlowInEasing))) togetherWith
-                (fadeOut(tween(exit)) + slideOutVertically(tween(exit)) { -it / 3 })
-        }
-    }
-
 @Composable
 private fun UtilityRow(
-    calc: CalcState,
+    calcState: State<CalcState>,
     grouping: Boolean,
     style: StylePreset,
     palette: PrismColors,
@@ -625,16 +610,28 @@ private fun UtilityRow(
     onOpenCurrency: () -> Unit,
     onRecallMemory: () -> Unit
 ) {
+    val memoryText by remember(calcState, grouping) {
+        derivedStateOf {
+            val c = calcState.value
+            if (!c.memorySet) {
+                null
+            } else {
+                "M " + formatNumberDisplay(
+                    try {
+                        rawString(c.memory)
+                    } catch (_: CalcEvalException) {
+                        "0"
+                    },
+                    grouping
+                )
+            }
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().height(36.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        val utilityTint = when (style) {
-            StylePreset.MATERIAL -> palette.muted
-            StylePreset.GLASS -> palette.onBackground.copy(alpha = 0.82f)
-            StylePreset.NOTHING -> palette.onBackground.copy(alpha = 0.80f)
-        }
         StyleIconButton(
             style = style,
             palette = palette,
@@ -666,15 +663,8 @@ private fun UtilityRow(
             Icon(Icons.Rounded.CurrencyExchange, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.weight(1f))
-        if (calc.memorySet) {
-            val memoryText = "M " + formatNumberDisplay(
-                try {
-                    rawString(calc.memory)
-                } catch (_: CalcEvalException) {
-                    "0"
-                },
-                grouping
-            )
+        val chipLabel = memoryText
+        if (chipLabel != null) {
             val chipShape = if (style == StylePreset.NOTHING) RoundedCornerShape(3.dp) else RoundedCornerShape(50)
             val chipBg = when (style) {
                 StylePreset.MATERIAL -> palette.accentSoft
@@ -703,17 +693,17 @@ private fun UtilityRow(
                         indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
                     ) { onRecallMemory() }
                     .semantics {
-                        contentDescription = "Память $memoryText"
+                        contentDescription = "Память $chipLabel"
                         role = Role.Button
                     }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = memoryText,
+                    text = chipLabel,
                     color = chipText,
                     fontFamily = familyFor(style),
-                    fontWeight = if (style == StylePreset.NOTHING) FontWeight.Bold else FontWeight.Bold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = if (style == StylePreset.NOTHING) 12.sp else 12.5.sp,
                     maxLines = 1,
                     softWrap = false,
@@ -730,25 +720,56 @@ private fun AnimatedKeyEntrance(
     motion: MotionLevel,
     index: Int,
     entranceKey: Int,
+    entrance: EntranceStyle,
+    speed: EntranceSpeed,
     content: @Composable () -> Unit
 ) {
-    if (motion == MotionLevel.OFF) {
+    if (motion == MotionLevel.OFF || entrance == EntranceStyle.NONE) {
         content()
         return
     }
-    val progress = remember(entranceKey, style, motion) { Animatable(0f) }
-    var finished by remember(entranceKey, style, motion) { mutableStateOf(false) }
-    LaunchedEffect(entranceKey, style, motion) {
-        val step = when (style) {
-            StylePreset.MATERIAL -> 16
-            StylePreset.GLASS -> 22
-            StylePreset.NOTHING -> 11
-        } * motionFactor(motion)
-        delay((index * step).toLong().coerceAtLeast(0L))
-        val spec: AnimationSpec<Float> = when (style) {
-            StylePreset.MATERIAL -> spring(dampingRatio = 0.56f, stiffness = 330f)
-            StylePreset.GLASS -> spring(dampingRatio = 0.42f, stiffness = 290f)
-            StylePreset.NOTHING -> tween(scaledDuration(150, motion), easing = FastOutLinearInEasing)
+    val speedMul = when (speed) {
+        EntranceSpeed.FAST -> 0.62f
+        EntranceSpeed.NORMAL -> 1f
+        EntranceSpeed.SLOW -> 1.55f
+    }
+    val progress = remember(entranceKey, style, motion, entrance, speed) { Animatable(0f) }
+    var finished by remember(entranceKey, style, motion, entrance, speed) { mutableStateOf(false) }
+    LaunchedEffect(entranceKey, style, motion, entrance, speed) {
+        val factor = motionFactor(motion) * speedMul
+        val row = index / 4
+        val col = index % 4
+        val delayMs = when (entrance) {
+            EntranceStyle.STYLE -> when (style) {
+                StylePreset.MATERIAL -> 16
+                StylePreset.GLASS -> 22
+                StylePreset.NOTHING -> 11
+            } * index
+            EntranceStyle.FADE -> 9 * index
+            EntranceStyle.SPRING -> when (style) {
+                StylePreset.MATERIAL -> 16
+                StylePreset.GLASS -> 22
+                StylePreset.NOTHING -> 12
+            } * index
+            EntranceStyle.WAVE -> 52 * (row + col)
+            EntranceStyle.SLIDE -> 12 * index
+            EntranceStyle.NONE -> 0
+        }
+        delay((delayMs * factor).toLong().coerceAtLeast(0L))
+        val spec: AnimationSpec<Float> = when (entrance) {
+            EntranceStyle.STYLE -> when (style) {
+                StylePreset.MATERIAL -> spring(dampingRatio = 0.56f, stiffness = 330f / (speedMul * speedMul))
+                StylePreset.GLASS -> spring(dampingRatio = 0.42f, stiffness = 290f / (speedMul * speedMul))
+                StylePreset.NOTHING -> tween((150 * factor).toInt().coerceAtLeast(1), easing = FastOutLinearInEasing)
+            }
+            EntranceStyle.FADE -> tween((260 * factor).toInt().coerceAtLeast(1), easing = FastOutSlowInEasing)
+            EntranceStyle.SPRING -> spring(
+                dampingRatio = if (style == StylePreset.GLASS) 0.42f else 0.56f,
+                stiffness = (if (style == StylePreset.GLASS) 290f else 330f) / (speedMul * speedMul)
+            )
+            EntranceStyle.WAVE -> spring(dampingRatio = 0.58f, stiffness = 320f / (speedMul * speedMul))
+            EntranceStyle.SLIDE -> spring(dampingRatio = 0.68f, stiffness = 360f / (speedMul * speedMul))
+            EntranceStyle.NONE -> tween(1)
         }
         progress.animateTo(1f, spec)
         finished = true
@@ -757,15 +778,33 @@ private fun AnimatedKeyEntrance(
         content()
         return
     }
-    val initialScale = when (style) {
-        StylePreset.MATERIAL -> 0.72f
-        StylePreset.GLASS -> 0.50f
-        StylePreset.NOTHING -> 0.20f
+    val initialScale = when (entrance) {
+        EntranceStyle.STYLE -> when (style) {
+            StylePreset.MATERIAL -> 0.72f
+            StylePreset.GLASS -> 0.50f
+            StylePreset.NOTHING -> 0.20f
+        }
+        EntranceStyle.FADE -> 1f
+        EntranceStyle.SPRING -> when (style) {
+            StylePreset.MATERIAL -> 0.68f
+            StylePreset.GLASS -> 0.48f
+            StylePreset.NOTHING -> 0.45f
+        }
+        EntranceStyle.WAVE -> 0.78f
+        EntranceStyle.SLIDE -> 0.90f
+        EntranceStyle.NONE -> 1f
     }
-    val rise = when (style) {
-        StylePreset.MATERIAL -> 18f
-        StylePreset.GLASS -> 22f
-        StylePreset.NOTHING -> 0f
+    val rise = when (entrance) {
+        EntranceStyle.STYLE -> when (style) {
+            StylePreset.MATERIAL -> 18f
+            StylePreset.GLASS -> 22f
+            StylePreset.NOTHING -> 0f
+        }
+        EntranceStyle.FADE -> 0f
+        EntranceStyle.SPRING -> 16f
+        EntranceStyle.WAVE -> 16f
+        EntranceStyle.SLIDE -> -38f
+        EntranceStyle.NONE -> 0f
     }
     Box(
         modifier = Modifier.graphicsLayer {
@@ -792,7 +831,7 @@ private fun CalcKey(
     motion: MotionLevel,
     enabled: Boolean,
     selected: Boolean,
-    onClick: () -> Unit
+    onAction: (CalcAction) -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -820,26 +859,35 @@ private fun CalcKey(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = down.position
-                dragRawX.floatValue = 0f
-                dragRawY.floatValue = 0f
-                dragActive.value = true
+                var moved = false
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        dragRawX.floatValue = ((change.position.x - start.x) / w).coerceIn(-1f, 1f)
-                        dragRawY.floatValue = ((change.position.y - start.y) / h).coerceIn(-1f, 1f)
+                        val nx = ((change.position.x - start.x) / w).coerceIn(-1f, 1f)
+                        val ny = ((change.position.y - start.y) / h).coerceIn(-1f, 1f)
+                        if (!moved && (abs(nx) > 0.035f || abs(ny) > 0.035f)) {
+                            moved = true
+                            dragActive.value = true
+                        }
+                        if (moved) {
+                            dragRawX.floatValue = nx
+                            dragRawY.floatValue = ny
+                        }
                     }
                 } finally {
-                    val lastX = dragRawX.floatValue
-                    val lastY = dragRawY.floatValue
-                    scope.launch {
-                        dragSpringX.snapTo(lastX)
-                        dragSpringY.snapTo(lastY)
-                        dragActive.value = false
-                        launch { dragSpringX.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
-                        launch { dragSpringY.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                    // A simple tap never touches the jelly state, so rapid typing stays cheap.
+                    if (moved) {
+                        val lastX = dragRawX.floatValue
+                        val lastY = dragRawY.floatValue
+                        scope.launch {
+                            dragSpringX.snapTo(lastX)
+                            dragSpringY.snapTo(lastY)
+                            dragActive.value = false
+                            launch { dragSpringX.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                            launch { dragSpringY.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                        }
                     }
                 }
             }
@@ -860,7 +908,7 @@ private fun CalcKey(
                     pulse.animateTo(1f, tween(scaledDuration(380, motion), easing = LinearEasing))
                 }
             }
-            onClick()
+            onAction(spec.action)
         }
         .semantics {
             contentDescription = spec.description
@@ -870,30 +918,37 @@ private fun CalcKey(
     when (style) {
         StylePreset.MATERIAL -> {
             val isEquals = spec.kind == KeyKind.EQUALS
-            val bg by animateColorAsState(
-                targetValue = when {
-                    !enabled -> palette.keyDigit.copy(alpha = 0.42f)
-                    isEquals -> palette.keyEqualStart
-                    spec.kind == KeyKind.DIGIT -> palette.keyDigit
-                    spec.kind == KeyKind.MEMORY -> palette.keyMemory
-                    spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
-                    else -> if (selected) palette.accent else palette.keyOp
-                },
-                animationSpec = tween(scaledDuration(200, motion)),
-                label = "m3-key-bg"
-            )
-            val textColor by animateColorAsState(
-                targetValue = when {
-                    !enabled -> palette.muted.copy(alpha = 0.42f)
-                    isEquals -> palette.keyEqualText
-                    spec.kind == KeyKind.DIGIT -> palette.keyDigitText
-                    spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
-                    spec.kind == KeyKind.FUNCTION -> if (spec.accentFunction) palette.accent else palette.keyFuncText
-                    else -> if (selected) palette.onAccent else palette.keyOpText
-                },
-                animationSpec = tween(scaledDuration(200, motion)),
-                label = "m3-key-fg"
-            )
+            val animateSelection = spec.kind == KeyKind.OPERATOR || spec.kind == KeyKind.MEMORY
+            val bgTarget = when {
+                !enabled -> palette.keyDigit.copy(alpha = 0.42f)
+                isEquals -> palette.keyEqualStart
+                spec.kind == KeyKind.DIGIT -> palette.keyDigit
+                spec.kind == KeyKind.MEMORY -> palette.keyMemory
+                spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
+                else -> if (selected) palette.accent else palette.keyOp
+            }
+            val fgTarget = when {
+                !enabled -> palette.muted.copy(alpha = 0.42f)
+                isEquals -> palette.keyEqualText
+                spec.kind == KeyKind.DIGIT -> palette.keyDigitText
+                spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
+                spec.kind == KeyKind.FUNCTION -> if (spec.accentFunction) palette.accent else palette.keyFuncText
+                else -> if (selected) palette.onAccent else palette.keyOpText
+            }
+            val bg = if (animateSelection) {
+                animateColorAsState(
+                    targetValue = bgTarget,
+                    animationSpec = tween(scaledDuration(200, motion)),
+                    label = "m3-key-bg"
+                ).value
+            } else bgTarget
+            val textColor = if (animateSelection) {
+                animateColorAsState(
+                    targetValue = fgTarget,
+                    animationSpec = tween(scaledDuration(200, motion)),
+                    label = "m3-key-fg"
+                ).value
+            } else fgTarget
             val dim = if (isEquals) palette.accent.copy(alpha = 0.48f) else Color.Black.copy(alpha = 0.18f)
             val equalBrush = Brush.verticalGradient(listOf(palette.keyEqualStart, palette.keyEqualEnd))
             val base = Modifier

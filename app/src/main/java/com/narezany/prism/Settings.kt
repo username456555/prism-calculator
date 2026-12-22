@@ -1,6 +1,7 @@
 package com.narezany.prism
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 
@@ -28,6 +29,31 @@ enum class MotionLevel(val title: String) {
     OFF("Выкл")
 }
 
+enum class WallpaperPreset(val title: String) {
+    STYLE("Стиль"),
+    AURORA("Аврора"),
+    SUNSET("Закат"),
+    OCEAN("Океан"),
+    NEON("Неон"),
+    CUSTOM("Фото")
+}
+
+enum class EntranceStyle(val title: String) {
+    STYLE("Стиль"),
+    FADE("Плавно"),
+    SPRING("Пружина"),
+    WAVE("Волна"),
+    SLIDE("Сверху"),
+    NONE("Выкл")
+}
+
+enum class EntranceSpeed(val title: String) {
+    FAST("Быстро"),
+    NORMAL("Обычно"),
+    SLOW("Медленно")
+}
+
+@Immutable
 data class AccentOption(
     val id: String,
     val title: String,
@@ -47,6 +73,7 @@ val ACCENTS = listOf(
 
 fun accentById(id: String): AccentOption = ACCENTS.firstOrNull { it.id == id } ?: ACCENTS[0]
 
+@Immutable
 data class CalcSettings(
     val style: StylePreset = StylePreset.MATERIAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -56,7 +83,11 @@ data class CalcSettings(
     val grouping: Boolean = true,
     val haptics: Boolean = true,
     val sound: Boolean = true,
-    val motion: MotionLevel = MotionLevel.FULL
+    val motion: MotionLevel = MotionLevel.FULL,
+    val wallpaper: WallpaperPreset = WallpaperPreset.STYLE,
+    val wallpaperUri: String? = null,
+    val entrance: EntranceStyle = EntranceStyle.STYLE,
+    val entranceSpeed: EntranceSpeed = EntranceSpeed.NORMAL
 )
 
 class Prefs(context: Context) {
@@ -74,7 +105,11 @@ class Prefs(context: Context) {
         grouping = sp.getBoolean("grouping", true),
         haptics = sp.getBoolean("haptics", true),
         sound = sp.getBoolean("sound", true),
-        motion = enumValue(sp.getString("motion", null), MotionLevel.FULL)
+        motion = enumValue(sp.getString("motion", null), MotionLevel.FULL),
+        wallpaper = enumValue(sp.getString("wallpaper", null), WallpaperPreset.STYLE),
+        wallpaperUri = sp.getString("wallpaperUri", null),
+        entrance = enumValue(sp.getString("entrance", null), EntranceStyle.STYLE),
+        entranceSpeed = enumValue(sp.getString("entranceSpeed", null), EntranceSpeed.NORMAL)
     )
 
     fun saveSettings(s: CalcSettings) {
@@ -88,6 +123,10 @@ class Prefs(context: Context) {
             .putBoolean("haptics", s.haptics)
             .putBoolean("sound", s.sound)
             .putString("motion", s.motion.name)
+            .putString("wallpaper", s.wallpaper.name)
+            .putString("wallpaperUri", s.wallpaperUri)
+            .putString("entrance", s.entrance.name)
+            .putString("entranceSpeed", s.entranceSpeed.name)
             .apply()
     }
 
