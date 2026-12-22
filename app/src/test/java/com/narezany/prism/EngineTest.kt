@@ -119,7 +119,7 @@ class EngineTest {
         var s = run(digits("10") + CalcAction.MemoryAdd)
         assertEquals(10.0, s.memory, 0.0)
         assertTrue(s.memorySet)
-        s = run(digits("5") + CalcAction.MemorySub, s)
+        s = run(listOf(CalcAction.Clear) + digits("5") + CalcAction.MemorySub, s)
         assertEquals(5.0, s.memory, 0.0)
         s = run(listOf(CalcAction.Clear, CalcAction.MemoryRecall), s)
         assertEquals("5", s.input)
