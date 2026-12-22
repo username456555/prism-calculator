@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -806,8 +807,11 @@ private fun CalcKey(
     val isAccentKey = spec.kind == KeyKind.EQUALS || selected
 
     // Liquid Glass: the key follows the finger while held, stretches, then wobbles back like jelly.
-    val dragX = remember { Animatable(0f) }
-    val dragY = remember { Animatable(0f) }
+    val dragRawX = remember { mutableFloatStateOf(0f) }
+    val dragRawY = remember { mutableFloatStateOf(0f) }
+    val dragSpringX = remember { Animatable(0f) }
+    val dragSpringY = remember { Animatable(0f) }
+    val dragActive = remember { mutableStateOf(false) }
     val jelly = style == StylePreset.GLASS && motion != MotionLevel.OFF && enabled
     val dragTracker = if (jelly) {
         Modifier.pointerInput(Unit) {
@@ -816,18 +820,26 @@ private fun CalcKey(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = down.position
+                dragRawX.floatValue = 0f
+                dragRawY.floatValue = 0f
+                dragActive.value = true
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        dragX.snapTo(((change.position.x - start.x) / w).coerceIn(-1f, 1f))
-                        dragY.snapTo(((change.position.y - start.y) / h).coerceIn(-1f, 1f))
+                        dragRawX.floatValue = ((change.position.x - start.x) / w).coerceIn(-1f, 1f)
+                        dragRawY.floatValue = ((change.position.y - start.y) / h).coerceIn(-1f, 1f)
                     }
                 } finally {
+                    val lastX = dragRawX.floatValue
+                    val lastY = dragRawY.floatValue
                     scope.launch {
-                        launch { dragX.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
-                        launch { dragY.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                        dragSpringX.snapTo(lastX)
+                        dragSpringY.snapTo(lastY)
+                        dragActive.value = false
+                        launch { dragSpringX.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                        launch { dragSpringY.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
                     }
                 }
             }
@@ -958,8 +970,8 @@ private fun CalcKey(
             val base = Modifier
                 .size(keySize)
                 .graphicsLayer {
-                    val dx = dragX.value
-                    val dy = dragY.value
+                    val dx = if (dragActive.value) dragRawX.floatValue else dragSpringX.value
+                    val dy = if (dragActive.value) dragRawY.floatValue else dragSpringY.value
                     val p = press
                     if (enabled) {
                         val stretchX = abs(dx) * 0.26f
@@ -1004,8 +1016,8 @@ private fun CalcKey(
                 Canvas(Modifier.matchParentSize()) {
                     val w = size.width
                     val h = size.height
-                    val dx = dragX.value
-                    val dy = dragY.value
+                    val dx = if (dragActive.value) dragRawX.floatValue else dragSpringX.value
+                    val dy = if (dragActive.value) dragRawY.floatValue else dragSpringY.value
                     val p = press
                     val sheenCenter = Offset(
                         w * (0.26f + dx * 0.42f + 0.06f * p),
