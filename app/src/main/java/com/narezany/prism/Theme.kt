@@ -101,18 +101,18 @@ private fun materialPalette(h: Float, dark: Boolean): PrismColors {
             surface = surface,
             surfaceHigh = hslColor(h, 0.30f, 0.925f),
             outline = hslColor(h, 0.18f, 0.80f),
-            keyDigit = surface,
+            keyDigit = hslColor(h, 0.30f, 0.942f),
             keyDigitText = onBg,
             keyFunc = soft,
             keyFuncText = onSoft,
-            keyOp = hslColor(h, 0.28f, 0.90f),
-            keyOpText = hslColor(h, 0.45f, 0.24f),
+            keyOp = hslColor(h, 0.26f, 0.895f),
+            keyOpText = hslColor(h, 0.50f, 0.25f),
             keyEqualStart = accent,
             keyEqualEnd = hslColor(h + 14f, 0.72f, 0.37f),
             keyEqualText = Color.White,
-            keyMemory = surface,
-            keyMemoryText = hslColor(h, 0.14f, 0.45f),
-            keyBorder = hslColor(h, 0.20f, 0.84f).copy(alpha = 0.55f)
+            keyMemory = hslColor(h, 0.28f, 0.915f).copy(alpha = 0.72f),
+            keyMemoryText = hslColor(h, 0.14f, 0.42f),
+            keyBorder = Color.Transparent
         )
     } else {
         val accent = hslColor(h, 0.72f, 0.70f)
@@ -133,18 +133,18 @@ private fun materialPalette(h: Float, dark: Boolean): PrismColors {
             surface = hslColor(h, 0.18f, 0.104f),
             surfaceHigh = hslColor(h, 0.16f, 0.15f),
             outline = hslColor(h, 0.12f, 0.27f),
-            keyDigit = hslColor(h, 0.16f, 0.135f),
+            keyDigit = hslColor(h, 0.18f, 0.145f),
             keyDigitText = onBg,
             keyFunc = soft,
             keyFuncText = onSoft,
-            keyOp = hslColor(h, 0.22f, 0.21f),
-            keyOpText = hslColor(h, 0.35f, 0.90f),
+            keyOp = hslColor(h, 0.24f, 0.205f),
+            keyOpText = hslColor(h, 0.38f, 0.90f),
             keyEqualStart = accent,
             keyEqualEnd = hslColor(h + 14f, 0.70f, 0.60f),
             keyEqualText = hslColor(h, 0.60f, 0.12f),
-            keyMemory = hslColor(h, 0.16f, 0.135f).copy(alpha = 0.65f),
-            keyMemoryText = hslColor(h, 0.10f, 0.64f),
-            keyBorder = hslColor(h, 0.12f, 0.30f).copy(alpha = 0.65f)
+            keyMemory = hslColor(h, 0.18f, 0.13f).copy(alpha = 0.72f),
+            keyMemoryText = hslColor(h, 0.10f, 0.66f),
+            keyBorder = Color.Transparent
         )
     }
 }
@@ -275,10 +275,22 @@ private fun nothingPalette(dark: Boolean): PrismColors {
     }
 }
 
-fun keyShape(shape: ButtonShapeOption): Shape = when (shape) {
-    ButtonShapeOption.CIRCLE -> RoundedCornerShape(percent = 50)
-    ButtonShapeOption.SOFT -> RoundedCornerShape(percent = 34)
-    ButtonShapeOption.SQUARE -> RoundedCornerShape(percent = 24)
+fun keyShape(style: StylePreset, shape: ButtonShapeOption): Shape = when (style) {
+    StylePreset.MATERIAL -> when (shape) {
+        ButtonShapeOption.CIRCLE -> RoundedCornerShape(percent = 50)
+        ButtonShapeOption.SOFT -> RoundedCornerShape(percent = 30)
+        ButtonShapeOption.SQUARE -> RoundedCornerShape(percent = 20)
+    }
+    StylePreset.GLASS -> when (shape) {
+        ButtonShapeOption.CIRCLE -> RoundedCornerShape(percent = 50)
+        ButtonShapeOption.SOFT -> RoundedCornerShape(percent = 36)
+        ButtonShapeOption.SQUARE -> RoundedCornerShape(percent = 26)
+    }
+    StylePreset.NOTHING -> when (shape) {
+        ButtonShapeOption.CIRCLE -> RoundedCornerShape(percent = 50)
+        ButtonShapeOption.SOFT -> RoundedCornerShape(percent = 34)
+        ButtonShapeOption.SQUARE -> RoundedCornerShape(percent = 24)
+    }
 }
 
 fun settingsCardShape(style: StylePreset): Shape = when (style) {
@@ -295,15 +307,15 @@ fun buttonShape(style: StylePreset): Shape = when (style) {
 
 fun <T> pressSpring(style: StylePreset, motion: MotionLevel): AnimationSpec<T> = when {
     motion == MotionLevel.OFF -> snap()
-    style == StylePreset.MATERIAL -> spring(dampingRatio = 0.72f, stiffness = 650f)
-    style == StylePreset.GLASS -> spring(dampingRatio = 0.42f, stiffness = 460f)
+    style == StylePreset.MATERIAL -> spring(dampingRatio = 0.60f, stiffness = 620f)
+    style == StylePreset.GLASS -> spring(dampingRatio = 0.34f, stiffness = 400f)
     else -> spring(dampingRatio = 1f, stiffness = 1500f)
 }
 
 fun <T> uiSpring(style: StylePreset, motion: MotionLevel): AnimationSpec<T> = when {
     motion == MotionLevel.OFF -> snap()
-    style == StylePreset.MATERIAL -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
-    style == StylePreset.GLASS -> spring(dampingRatio = 0.62f, stiffness = 360f)
+    style == StylePreset.MATERIAL -> spring(dampingRatio = 0.72f, stiffness = 520f)
+    style == StylePreset.GLASS -> spring(dampingRatio = 0.50f, stiffness = 340f)
     else -> spring(dampingRatio = 1f, stiffness = 1400f)
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,10 +48,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -63,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 const val GLASS_BACKDROP_KEY = "glass"
@@ -85,84 +95,133 @@ fun StyleBackground(
     }
 }
 
+private data class BlobSpec(
+    val cx: Float,
+    val cy: Float,
+    val radius: Float,
+    val color: Color,
+    val alpha: Float
+)
+
+/** Pre-renders the liquid blobs into two tiny bitmaps so each frame is just two textured layers. */
+private fun buildGlassLayers(h: Float, dark: Boolean): Pair<ImageBitmap, ImageBitmap> {
+    val w = 180
+    val ht = 400
+    val light = if (dark) 0.47f else 0.80f
+    val layerOne = listOf(
+        BlobSpec(0.18f, 0.16f, 0.92f, hslColor(h, 0.88f, if (dark) 0.46f else 0.78f), if (dark) 0.62f else 0.88f),
+        BlobSpec(0.86f, 0.30f, 0.86f, hslColor(h + 58f, 0.85f, light), if (dark) 0.56f else 0.80f),
+        BlobSpec(0.14f, 0.72f, 0.95f, hslColor(h - 55f, 0.88f, light), if (dark) 0.54f else 0.82f)
+    )
+    val layerTwo = listOf(
+        BlobSpec(0.90f, 0.86f, 0.88f, hslColor(h + 120f, 0.82f, light), if (dark) 0.50f else 0.78f),
+        BlobSpec(0.52f, 0.52f, 0.62f, if (dark) hslColor(h + 20f, 0.80f, 0.50f) else Color.White, if (dark) 0.22f else 0.50f)
+    )
+
+    fun render(blobs: List<BlobSpec>): ImageBitmap {
+        val bitmap = android.graphics.Bitmap.createBitmap(w, ht, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        for (blob in blobs) {
+            val argb = blob.color.toArgb()
+            val r = android.graphics.Color.red(argb)
+            val g = android.graphics.Color.green(argb)
+            val b = android.graphics.Color.blue(argb)
+            val a = (blob.alpha.coerceIn(0f, 1f) * 255f).toInt()
+            val center = android.graphics.Color.argb(a, r, g, b)
+            val mid = android.graphics.Color.argb((a * 0.45f).toInt(), r, g, b)
+            val cx = blob.cx * w
+            val cy = blob.cy * ht
+            val radius = blob.radius * w
+            paint.shader = android.graphics.RadialGradient(
+                cx, cy, radius,
+                intArrayOf(center, mid, android.graphics.Color.TRANSPARENT),
+                floatArrayOf(0f, 0.5f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, radius, paint)
+        }
+        return bitmap.asImageBitmap()
+    }
+
+    return render(layerOne) to render(layerTwo)
+}
+
 @Composable
 fun GlassBackdrop(palette: PrismColors, motion: MotionLevel, modifier: Modifier = Modifier) {
+    val dark = palette.dark
+    val h = palette.accentHue
+    val layers = remember(palette.style, h, dark) { buildGlassLayers(h, dark) }
+    val base = remember(palette.style, h, dark) {
+        listOf(
+            if (dark) hslColor(h, 0.55f, 0.075f) else hslColor(h, 0.62f, 0.955f),
+            if (dark) hslColor(h + 40f, 0.55f, 0.055f) else hslColor(h + 45f, 0.70f, 0.935f),
+            if (dark) hslColor(h - 35f, 0.55f, 0.07f) else hslColor(h - 35f, 0.72f, 0.945f)
+        )
+    }
     val transition = rememberInfiniteTransition(label = "glass-backdrop")
-    val period = if (motion == MotionLevel.SUBTLE) 26000 else 17000
+    val period = if (motion == MotionLevel.SUBTLE) 30000 else 19000
     val animated by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart),
         label = "glass-phase"
     )
-    val phase = if (motion == MotionLevel.OFF) 0.24f else animated
-    val amplitude = if (motion == MotionLevel.SUBTLE) 0.55f else 1f
-    val dark = palette.dark
-    val h = palette.accentHue
-
-    Canvas(modifier) {
-        val w = size.width
-        val hgt = size.height
-        val p = phase * 2f * PI.toFloat()
-        val baseTop = if (dark) hslColor(h, 0.55f, 0.075f) else hslColor(h, 0.62f, 0.955f)
-        val baseMid = if (dark) hslColor(h + 40f, 0.55f, 0.055f) else hslColor(h + 45f, 0.70f, 0.935f)
-        val baseBot = if (dark) hslColor(h - 35f, 0.55f, 0.07f) else hslColor(h - 35f, 0.72f, 0.945f)
-        drawRect(Brush.verticalGradient(listOf(baseTop, baseMid, baseBot)))
-
-        fun blob(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
-            val center = Offset(cx.coerceIn(-w * 0.2f, w * 1.2f), cy.coerceIn(-hgt * 0.2f, hgt * 1.2f))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.45f), Color.Transparent),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-        }
-
-        val light = if (dark) 0.47f else 0.80f
-        blob(
-            w * 0.18f + cos(p) * w * 0.20f * amplitude,
-            hgt * 0.16f + sin(p * 1.3f) * hgt * 0.07f * amplitude,
-            w * 0.92f,
-            hslColor(h, 0.88f, if (dark) 0.46f else 0.78f),
-            if (dark) 0.62f else 0.88f
+    val phase = if (motion == MotionLevel.OFF) 0.2f else animated
+    val amplitude = when (motion) {
+        MotionLevel.FULL -> 1f
+        MotionLevel.SUBTLE -> 0.45f
+        MotionLevel.OFF -> 0f
+    }
+    Box(modifier.background(Brush.verticalGradient(base))) {
+        Image(
+            bitmap = layers.first,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val angle = phase * 2f * PI.toFloat()
+                    scaleX = 1.38f + 0.10f * sin(angle + 0.6f) * amplitude
+                    scaleY = 1.38f + 0.10f * cos(angle * 1.1f) * amplitude
+                    translationX = cos(angle) * size.width * 0.11f * amplitude
+                    translationY = sin(angle * 1.3f) * size.height * 0.05f * amplitude
+                    rotationZ = sin(angle * 0.9f) * 8f * amplitude
+                }
         )
-        blob(
-            w * 0.86f + cos(p + 1.7f) * w * 0.17f * amplitude,
-            hgt * 0.30f + sin(p * 0.9f + 1.1f) * hgt * 0.08f * amplitude,
-            w * 0.86f,
-            hslColor(h + 58f, 0.85f, light),
-            if (dark) 0.56f else 0.80f
-        )
-        blob(
-            w * 0.14f + sin(p + 2.4f) * w * 0.18f * amplitude,
-            hgt * 0.72f + cos(p * 1.1f + 0.4f) * hgt * 0.07f * amplitude,
-            w * 0.95f,
-            hslColor(h - 55f, 0.88f, light),
-            if (dark) 0.54f else 0.82f
-        )
-        blob(
-            w * 0.90f + cos(p + 3.2f) * w * 0.16f * amplitude,
-            hgt * 0.86f + sin(p + 2.0f) * hgt * 0.06f * amplitude,
-            w * 0.88f,
-            hslColor(h + 120f, 0.82f, light),
-            if (dark) 0.50f else 0.78f
-        )
-        blob(
-            w * 0.52f + sin(p * 0.8f + 1.6f) * w * 0.25f * amplitude,
-            hgt * 0.52f + cos(p * 0.7f) * hgt * 0.14f * amplitude,
-            w * 0.62f,
-            if (dark) hslColor(h + 20f, 0.80f, 0.50f) else Color.White,
-            if (dark) 0.22f else 0.50f
+        Image(
+            bitmap = layers.second,
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val angle = phase * 2f * PI.toFloat()
+                    scaleX = 1.34f + 0.12f * cos(angle * 1.2f + 0.4f) * amplitude
+                    scaleY = 1.34f + 0.12f * sin(angle * 0.8f + 1.2f) * amplitude
+                    translationX = -sin(angle * 1.1f) * size.width * 0.13f * amplitude
+                    translationY = -cos(angle * 0.8f + 0.7f) * size.height * 0.06f * amplitude
+                    rotationZ = -cos(angle) * 12f * amplitude
+                }
         )
     }
 }
 
 @Composable
 fun NothingDotGrid(palette: PrismColors, motion: MotionLevel, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val spacingPx = with(density) { 20.dp.toPx() }
+    val tilePx = spacingPx.roundToInt().coerceAtLeast(1)
+    val baseRadiusPx = with(density) { 1.05.dp.toPx() }
+    val tileBrush = remember(palette.dark, palette.onBackground, tilePx, baseRadiusPx) {
+        val bitmap = android.graphics.Bitmap.createBitmap(tilePx, tilePx, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val argb = palette.onBackground.copy(alpha = if (palette.dark) 0.11f else 0.09f).toArgb()
+        paint.color = argb
+        canvas.drawCircle(tilePx / 2f, tilePx / 2f, baseRadiusPx, paint)
+        ShaderBrush(ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    }
     val transition = rememberInfiniteTransition(label = "nothing-grid")
     val blink by transition.animateFloat(
         initialValue = 0f,
@@ -172,26 +231,19 @@ fun NothingDotGrid(palette: PrismColors, motion: MotionLevel, modifier: Modifier
     )
     val pulse = if (motion == MotionLevel.OFF) 0.45f else blink
     Canvas(modifier) {
-        val spacing = 20.dp.toPx()
-        val baseRadius = 1.05.dp.toPx()
-        val cols = (size.width / spacing).toInt() + 1
-        val rows = (size.height / spacing).toInt() + 1
+        val step = tilePx.toFloat()
+        drawRect(brush = tileBrush)
+        val cols = (size.width / step).toInt() + 1
+        val rows = (size.height / step).toInt() + 1
+        val specialColor = palette.accent.copy(alpha = 0.18f + 0.22f * pulse)
+        val specialRadius = baseRadiusPx * (1.25f + 0.35f * pulse)
         for (iy in 0 until rows) {
             for (ix in 0 until cols) {
-                val cx = ix * spacing + spacing / 2f
-                val cy = iy * spacing + spacing / 2f
-                val special = (ix * 3 + iy * 5) % 11 == 0
-                if (special) {
+                if ((ix * 3 + iy * 5) % 11 == 0) {
                     drawCircle(
-                        color = palette.accent.copy(alpha = 0.18f + 0.22f * pulse),
-                        radius = baseRadius * (1.25f + 0.35f * pulse),
-                        center = Offset(cx, cy)
-                    )
-                } else {
-                    drawCircle(
-                        color = palette.onBackground.copy(alpha = if (palette.dark) 0.11f else 0.09f),
-                        radius = baseRadius,
-                        center = Offset(cx, cy)
+                        color = specialColor,
+                        radius = specialRadius,
+                        center = Offset(ix * step + step / 2f, iy * step + step / 2f)
                     )
                 }
             }
@@ -291,9 +343,10 @@ fun StyleIconButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                shadowElevation = 1.5.dp.toPx()
+                this.shape = shape
+                clip = true
             }
-            .shadow(1.dp, shape, clip = false)
-            .clip(shape)
             .background(palette.surface)
             .border(1.dp, palette.outline.copy(alpha = 0.35f), shape)
         StylePreset.GLASS -> modifier
@@ -301,15 +354,12 @@ fun StyleIconButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                shadowElevation = 5.dp.toPx()
+                this.shape = shape
+                clip = true
+                ambientShadowColor = palette.accent.copy(alpha = 0.34f)
+                spotShadowColor = palette.accent.copy(alpha = 0.34f)
             }
-            .shadow(
-                elevation = 7.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = palette.accent.copy(alpha = 0.30f),
-                spotColor = palette.accent.copy(alpha = 0.30f)
-            )
-            .clip(shape)
             .background(
                 Brush.verticalGradient(
                     if (palette.dark) {
@@ -335,8 +385,9 @@ fun StyleIconButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                this.shape = shape
+                clip = true
             }
-            .clip(shape)
             .background(palette.keyFunc)
             .border(1.dp, palette.onBackground.copy(alpha = if (palette.dark) 0.28f else 0.20f), shape)
     }
@@ -347,7 +398,7 @@ fun StyleIconButton(
                 if (style == StylePreset.NOTHING && motion != MotionLevel.OFF) {
                     scope.launch {
                         pulse.snapTo(0f)
-                        pulse.animateTo(1f, tween(420))
+                        pulse.animateTo(1f, tween(scaledDuration(420, motion)))
                     }
                 }
                 onClick()

@@ -1,6 +1,7 @@
 package com.narezany.prism
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -25,6 +26,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -54,27 +57,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -224,7 +228,7 @@ fun CalculatorScreen(
                             CalcKey(
                                 spec = spec,
                                 keySize = keySize,
-                                shape = keyShape(settings.shape),
+                                shape = keyShape(style, settings.shape),
                                 style = style,
                                 palette = palette,
                                 motion = motion,
@@ -247,7 +251,7 @@ fun CalculatorScreen(
                                     CalcKey(
                                         spec = spec,
                                         keySize = keySize,
-                                        shape = keyShape(settings.shape),
+                                        shape = keyShape(style, settings.shape),
                                         style = style,
                                         palette = palette,
                                         motion = motion,
@@ -381,16 +385,7 @@ private fun DisplayArea(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = TextStyle(
-                        shadow = if (style == StylePreset.GLASS) {
-                            Shadow(
-                                color = palette.accent.copy(alpha = 0.22f),
-                                offset = Offset(0f, 4f),
-                                blurRadius = 16f
-                            )
-                        } else null
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -403,38 +398,37 @@ private fun DisplayArea(
             }
         }
         StylePreset.GLASS -> {
-            val shape = RoundedCornerShape(30.dp)
+            val displayShape = RoundedCornerShape(30.dp)
             val dark = palette.dark
             Box(
                 modifier = modifier
                     .padding(bottom = 6.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = palette.accent.copy(alpha = 0.28f),
-                        spotColor = palette.accent.copy(alpha = 0.28f)
-                    )
-                    .clip(shape)
+                    .graphicsLayer {
+                        shadowElevation = 10.dp.toPx()
+                        this.shape = displayShape
+                        clip = true
+                        ambientShadowColor = palette.accent.copy(alpha = 0.30f)
+                        spotShadowColor = palette.accent.copy(alpha = 0.30f)
+                    }
                     .background(
                         Brush.verticalGradient(
                             if (dark) {
-                                listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.055f))
+                                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f))
                             } else {
-                                listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.20f))
+                                listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.22f))
                             }
                         )
                     )
                     .border(
-                        width = 1.dp,
+                        width = 1.2.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = if (dark) 0.55f else 0.95f),
+                                Color.White.copy(alpha = if (dark) 0.62f else 0.98f),
                                 Color.White.copy(alpha = 0.14f),
-                                Color.White.copy(alpha = if (dark) 0.30f else 0.55f)
+                                Color.White.copy(alpha = if (dark) 0.34f else 0.60f)
                             )
                         ),
-                        shape = shape
+                        shape = displayShape
                     )
             ) {
                 Canvas(Modifier.matchParentSize()) {
@@ -442,7 +436,7 @@ private fun DisplayArea(
                     val h = size.height
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = if (dark) 0.20f else 0.44f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = if (dark) 0.20f else 0.46f), Color.Transparent),
                             center = Offset(w * 0.22f, h * 0.10f),
                             radius = w * 0.55f
                         ),
@@ -451,12 +445,27 @@ private fun DisplayArea(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
+                            colors = listOf(palette.accent.copy(alpha = 0.24f), Color.Transparent),
                             center = Offset(w * 0.88f, h * 0.95f),
                             radius = w * 0.55f
                         ),
                         radius = w * 0.55f,
                         center = Offset(w * 0.88f, h * 0.95f)
+                    )
+                    // Soft diagonal refraction streak across the glass.
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (dark) 0.09f else 0.24f),
+                                Color.Transparent
+                            ),
+                            start = Offset(w * 0.30f, 0f),
+                            end = Offset(w * 0.05f, h)
+                        ),
+                        start = Offset(w * 0.30f, 0f),
+                        end = Offset(w * 0.05f, h),
+                        strokeWidth = w * 0.14f
                     )
                 }
                 Box(
@@ -576,14 +585,13 @@ private fun displayTransition(style: StylePreset, motion: MotionLevel) =
         fadeIn(tween(1)) togetherWith fadeOut(tween(1))
     } else when (style) {
         StylePreset.MATERIAL -> {
-            val enter = scaledDuration(270, motion)
-            val exit = scaledDuration(130, motion)
-            (fadeIn(tween(enter)) +
-                slideInVertically(tween(enter, easing = FastOutSlowInEasing)) { it / 3 } +
-                scaleIn(initialScale = 0.90f, animationSpec = tween(enter, easing = FastOutSlowInEasing))) togetherWith
+            val exit = scaledDuration(120, motion)
+            (fadeIn(tween(scaledDuration(160, motion))) +
+                slideInVertically(spring(dampingRatio = 0.66f, stiffness = 360f)) { it / 3 } +
+                scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.55f, stiffness = 380f))) togetherWith
                 (fadeOut(tween(exit)) +
-                    slideOutVertically(tween(exit)) { -it / 5 } +
-                    scaleOut(targetScale = 0.95f, animationSpec = tween(exit)))
+                    slideOutVertically(tween(exit)) { -it / 6 } +
+                    scaleOut(targetScale = 0.92f, animationSpec = tween(exit)))
         }
         StylePreset.GLASS -> {
             val exit = scaledDuration(150, motion)
@@ -728,27 +736,33 @@ private fun AnimatedKeyEntrance(
         return
     }
     val progress = remember(entranceKey, style, motion) { Animatable(0f) }
+    var finished by remember(entranceKey, style, motion) { mutableStateOf(false) }
     LaunchedEffect(entranceKey, style, motion) {
         val step = when (style) {
-            StylePreset.MATERIAL -> 14
+            StylePreset.MATERIAL -> 16
             StylePreset.GLASS -> 22
             StylePreset.NOTHING -> 11
         } * motionFactor(motion)
         delay((index * step).toLong().coerceAtLeast(0L))
         val spec: AnimationSpec<Float> = when (style) {
-            StylePreset.MATERIAL -> spring(dampingRatio = 0.68f, stiffness = 360f)
-            StylePreset.GLASS -> spring(dampingRatio = 0.46f, stiffness = 300f)
+            StylePreset.MATERIAL -> spring(dampingRatio = 0.56f, stiffness = 330f)
+            StylePreset.GLASS -> spring(dampingRatio = 0.42f, stiffness = 290f)
             StylePreset.NOTHING -> tween(scaledDuration(150, motion), easing = FastOutLinearInEasing)
         }
         progress.animateTo(1f, spec)
+        finished = true
+    }
+    if (finished) {
+        content()
+        return
     }
     val initialScale = when (style) {
-        StylePreset.MATERIAL -> 0.78f
+        StylePreset.MATERIAL -> 0.72f
         StylePreset.GLASS -> 0.50f
         StylePreset.NOTHING -> 0.20f
     }
     val rise = when (style) {
-        StylePreset.MATERIAL -> 14f
+        StylePreset.MATERIAL -> 18f
         StylePreset.GLASS -> 22f
         StylePreset.NOTHING -> 0f
     }
@@ -791,7 +805,38 @@ private fun CalcKey(
     val indication = if (style == StylePreset.MATERIAL) LocalIndication.current else null
     val isAccentKey = spec.kind == KeyKind.EQUALS || selected
 
-    val interactionModifier = Modifier
+    // Liquid Glass: the key follows the finger while held, stretches, then wobbles back like jelly.
+    val dragX = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    val jelly = style == StylePreset.GLASS && motion != MotionLevel.OFF && enabled
+    val dragTracker = if (jelly) {
+        Modifier.pointerInput(Unit) {
+            val w = size.width.toFloat().coerceAtLeast(1f)
+            val h = size.height.toFloat().coerceAtLeast(1f)
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val start = down.position
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        dragX.snapTo(((change.position.x - start.x) / w).coerceIn(-1f, 1f))
+                        dragY.snapTo(((change.position.y - start.y) / h).coerceIn(-1f, 1f))
+                    }
+                } finally {
+                    scope.launch {
+                        launch { dragX.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                        launch { dragY.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f)) }
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    val interactionModifier = dragTracker
         .clickable(
             interactionSource = interaction,
             indication = indication,
@@ -812,52 +857,56 @@ private fun CalcKey(
 
     when (style) {
         StylePreset.MATERIAL -> {
-            val scale = 1f - 0.07f * press
-            val bg: Color = when {
-                !enabled -> palette.keyDigit.copy(alpha = 0.42f)
-                spec.kind == KeyKind.EQUALS -> palette.keyEqualStart
-                spec.kind == KeyKind.DIGIT -> palette.keyDigit
-                spec.kind == KeyKind.MEMORY -> palette.keyMemory
-                spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
-                else -> if (selected) palette.accent else palette.keyOp
-            }
-            val textColor: Color = when {
-                !enabled -> palette.muted.copy(alpha = 0.42f)
-                spec.kind == KeyKind.EQUALS -> palette.keyEqualText
-                spec.kind == KeyKind.DIGIT -> palette.keyDigitText
-                spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
-                spec.kind == KeyKind.FUNCTION -> if (spec.accentFunction) palette.accent else palette.keyFuncText
-                else -> if (selected) palette.onAccent else palette.keyOpText
-            }
+            val isEquals = spec.kind == KeyKind.EQUALS
+            val bg by animateColorAsState(
+                targetValue = when {
+                    !enabled -> palette.keyDigit.copy(alpha = 0.42f)
+                    isEquals -> palette.keyEqualStart
+                    spec.kind == KeyKind.DIGIT -> palette.keyDigit
+                    spec.kind == KeyKind.MEMORY -> palette.keyMemory
+                    spec.kind == KeyKind.FUNCTION -> if (selected) palette.accent else palette.keyFunc
+                    else -> if (selected) palette.accent else palette.keyOp
+                },
+                animationSpec = tween(scaledDuration(200, motion)),
+                label = "m3-key-bg"
+            )
+            val textColor by animateColorAsState(
+                targetValue = when {
+                    !enabled -> palette.muted.copy(alpha = 0.42f)
+                    isEquals -> palette.keyEqualText
+                    spec.kind == KeyKind.DIGIT -> palette.keyDigitText
+                    spec.kind == KeyKind.MEMORY -> palette.keyMemoryText
+                    spec.kind == KeyKind.FUNCTION -> if (spec.accentFunction) palette.accent else palette.keyFuncText
+                    else -> if (selected) palette.onAccent else palette.keyOpText
+                },
+                animationSpec = tween(scaledDuration(200, motion)),
+                label = "m3-key-fg"
+            )
+            val dim = if (isEquals) palette.accent.copy(alpha = 0.48f) else Color.Black.copy(alpha = 0.18f)
             val equalBrush = Brush.verticalGradient(listOf(palette.keyEqualStart, palette.keyEqualEnd))
             val base = Modifier
                 .size(keySize)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val p = press
+                    val s = 1f - 0.08f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = 1.5f * density * p
+                    val elev = when {
+                        !enabled -> 0f
+                        isEquals -> 7f - 4.5f * p
+                        spec.kind == KeyKind.DIGIT || spec.kind == KeyKind.MEMORY -> 1.5f - 0.8f * p
+                        else -> 2.5f - 1.2f * p
+                    }.coerceAtLeast(0f)
+                    shadowElevation = elev * density
+                    this.shape = shape
+                    clip = true
+                    ambientShadowColor = dim
+                    spotShadowColor = dim
                 }
                 .then(
-                    if (spec.kind == KeyKind.EQUALS && enabled) {
-                        Modifier.shadow(
-                            elevation = 5.dp,
-                            shape = shape,
-                            clip = false,
-                            ambientColor = palette.accent.copy(alpha = 0.40f),
-                            spotColor = palette.accent.copy(alpha = 0.40f)
-                        )
-                    } else Modifier
-                )
-                .clip(shape)
-                .then(
-                    if (spec.kind == KeyKind.EQUALS) {
-                        Modifier.background(brush = equalBrush, shape = shape)
-                    } else {
-                        Modifier.background(bg, shape)
-                    }
-                )
-                .then(
-                    if (spec.kind == KeyKind.EQUALS || !enabled) Modifier
-                    else Modifier.border(1.dp, palette.keyBorder, shape)
+                    if (isEquals) Modifier.background(brush = equalBrush, shape = shape)
+                    else Modifier.background(bg, shape)
                 )
                 .then(interactionModifier)
             Box(base, contentAlignment = Alignment.Center) {
@@ -865,30 +914,29 @@ private fun CalcKey(
             }
         }
         StylePreset.GLASS -> {
-            val scale = 1f - 0.11f * press
             val dark = palette.dark
             val fill: List<Color> = when {
                 !enabled -> listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.025f))
                 spec.kind == KeyKind.EQUALS -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
                 spec.kind == KeyKind.DIGIT -> if (dark) {
-                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.06f))
+                    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))
                 } else {
-                    listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.26f))
+                    listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.26f))
                 }
                 spec.kind == KeyKind.MEMORY -> if (dark) {
-                    listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.02f))
+                    listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.02f))
                 } else {
-                    listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.12f))
+                    listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.12f))
                 }
                 spec.kind == KeyKind.FUNCTION -> when {
                     selected -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
-                    dark -> listOf(Color.White.copy(alpha = 0.14f), palette.accent.copy(alpha = 0.20f))
-                    else -> listOf(Color.White.copy(alpha = 0.52f), palette.accent.copy(alpha = 0.14f))
+                    dark -> listOf(Color.White.copy(alpha = 0.16f), palette.accent.copy(alpha = 0.24f))
+                    else -> listOf(Color.White.copy(alpha = 0.56f), palette.accent.copy(alpha = 0.16f))
                 }
                 else -> when {
                     selected -> listOf(palette.keyEqualStart, palette.keyEqualEnd)
-                    dark -> listOf(palette.accent.copy(alpha = 0.34f), palette.accent.copy(alpha = 0.14f))
-                    else -> listOf(Color.White.copy(alpha = 0.48f), palette.accent.copy(alpha = 0.22f))
+                    dark -> listOf(palette.accent.copy(alpha = 0.40f), palette.accent.copy(alpha = 0.15f))
+                    else -> listOf(Color.White.copy(alpha = 0.52f), palette.accent.copy(alpha = 0.24f))
                 }
             }
             val textColor: Color = when {
@@ -903,34 +951,45 @@ private fun CalcKey(
                 }
                 else -> if (selected) Color.White else palette.keyOpText
             }
-            val borderTop = if (isAccentKey) 0.82f else if (dark) 0.50f else 0.92f
-            val borderMid = if (isAccentKey) 0.22f else 0.12f
-            val borderBottom = if (isAccentKey) 0.55f else if (dark) 0.28f else 0.58f
-            val glow = if (isAccentKey) palette.accent else palette.accent.copy(alpha = 0.42f)
-            val baseElevation = when (spec.kind) {
-                KeyKind.EQUALS -> 16.dp
-                KeyKind.OPERATOR -> 10.dp
-                KeyKind.MEMORY -> 5.dp
-                else -> 8.dp
-            }
-            val elevation = baseElevation * (1f - 0.55f * press)
+            val borderTop = if (isAccentKey) 0.88f else if (dark) 0.56f else 0.98f
+            val borderMid = if (isAccentKey) 0.24f else 0.14f
+            val borderBottom = if (isAccentKey) 0.60f else if (dark) 0.32f else 0.66f
+            val glow = if (isAccentKey) palette.accent.copy(alpha = 0.55f) else palette.accent.copy(alpha = 0.30f)
             val base = Modifier
                 .size(keySize)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val dx = dragX.value
+                    val dy = dragY.value
+                    val p = press
+                    if (enabled) {
+                        val stretchX = abs(dx) * 0.26f
+                        val stretchY = abs(dy) * 0.20f
+                        val baseScale = 1f - 0.075f * p
+                        scaleX = baseScale * (1f + stretchX - stretchY * 0.55f + 0.035f * p)
+                        scaleY = baseScale * (1f + stretchY - stretchX * 0.55f - 0.065f * p)
+                        translationX = dx * size.width * 0.22f
+                        translationY = dy * size.height * 0.16f
+                        rotationZ = dx * 6f
+                        val elev = when (spec.kind) {
+                            KeyKind.EQUALS -> 11f * (1f - 0.55f * p)
+                            KeyKind.OPERATOR -> 6.5f * (1f - 0.5f * p)
+                            KeyKind.MEMORY -> 3f * (1f - 0.5f * p)
+                            else -> 5f * (1f - 0.5f * p)
+                        }.coerceAtLeast(0f)
+                        shadowElevation = elev * density
+                    } else {
+                        scaleX = 1f
+                        scaleY = 1f
+                        shadowElevation = 1f * density
+                    }
+                    this.shape = shape
+                    clip = true
+                    ambientShadowColor = glow
+                    spotShadowColor = glow
                 }
-                .shadow(
-                    elevation = if (enabled) elevation else 2.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = glow,
-                    spotColor = glow
-                )
-                .clip(shape)
                 .background(Brush.verticalGradient(fill))
                 .border(
-                    width = 1.dp,
+                    width = 1.2.dp,
                     brush = Brush.linearGradient(
                         listOf(
                             Color.White.copy(alpha = borderTop),
@@ -945,29 +1004,34 @@ private fun CalcKey(
                 Canvas(Modifier.matchParentSize()) {
                     val w = size.width
                     val h = size.height
-                    val shift = press * w * 0.10f
-                    val sheenCenter = Offset(w * 0.28f + shift, h * 0.16f + shift * 0.4f)
+                    val dx = dragX.value
+                    val dy = dragY.value
+                    val p = press
+                    val sheenCenter = Offset(
+                        w * (0.26f + dx * 0.42f + 0.06f * p),
+                        h * (0.15f + dy * 0.36f + 0.04f * p)
+                    )
                     val sheenAlpha = when {
                         !enabled -> 0.10f
-                        isAccentKey -> 0.34f
-                        dark -> 0.22f
-                        else -> 0.58f
+                        isAccentKey -> 0.40f
+                        dark -> 0.26f
+                        else -> 0.62f
                     }
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(Color.White.copy(alpha = sheenAlpha), Color.Transparent),
                             center = sheenCenter,
-                            radius = w * 0.72f
+                            radius = w * 0.70f
                         ),
-                        radius = w * 0.72f,
+                        radius = w * 0.70f,
                         center = sheenCenter
                     )
                     val bounceColor = if (isAccentKey) Color.White else palette.accent
-                    val bounceCenter = Offset(w * 0.76f, h * 0.94f)
+                    val bounceCenter = Offset(w * 0.78f, h * 0.94f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                bounceColor.copy(alpha = (if (dark) 0.18f else 0.20f) + 0.14f * press),
+                                bounceColor.copy(alpha = (if (dark) 0.20f else 0.22f) + 0.16f * p + 0.10f * abs(dx + dy)),
                                 Color.Transparent
                             ),
                             center = bounceCenter,
@@ -976,12 +1040,12 @@ private fun CalcKey(
                         radius = w * 0.56f,
                         center = bounceCenter
                     )
-                    if (press > 0.02f) {
+                    if (p > 0.02f) {
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.16f * press),
-                            radius = w * 0.5f * press,
+                            color = Color.White.copy(alpha = 0.26f * p),
+                            radius = w * 0.5f * p,
                             center = Offset(w / 2f, h / 2f),
-                            style = Stroke(width = 1.5.dp.toPx())
+                            style = Stroke(width = 1.6.dp.toPx())
                         )
                     }
                 }
@@ -989,7 +1053,6 @@ private fun CalcKey(
             }
         }
         StylePreset.NOTHING -> {
-            val scale = 1f - 0.085f * press
             val dark = palette.dark
             val bg: Color = when {
                 !enabled -> Color.Transparent
@@ -1026,17 +1089,19 @@ private fun CalcKey(
             val base = Modifier
                 .size(keySize)
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val s = 1f - 0.085f * press
+                    scaleX = s
+                    scaleY = s
+                    this.shape = shape
+                    clip = true
                 }
-                .clip(shape)
                 .background(bg, shape)
                 .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier)
                 .then(interactionModifier)
             Box(base, contentAlignment = Alignment.Center) {
-                val p = pulse.value
-                if (p > 0f && p < 1f) {
-                    Canvas(Modifier.matchParentSize()) {
+                Canvas(Modifier.matchParentSize()) {
+                    val p = pulse.value
+                    if (p > 0f && p < 1f) {
                         val minDim = kotlin.math.min(size.width, size.height)
                         val radius = minDim * (0.30f + 0.26f * p)
                         drawCircle(
@@ -1119,15 +1184,6 @@ private fun KeyLabel(
         spec.kind == KeyKind.MEMORY -> FontWeight.Bold
         else -> FontWeight.Bold
     }
-    val textStyle = if (style == StylePreset.GLASS) {
-        TextStyle(
-            shadow = Shadow(
-                color = if (isAccentKey) Color.Black.copy(alpha = 0.22f) else palette.onBackground.copy(alpha = 0.16f),
-                offset = Offset(0f, 1.5f),
-                blurRadius = 5f
-            )
-        )
-    } else TextStyle.Default
     Text(
         text = spec.label,
         color = color,
@@ -1137,7 +1193,6 @@ private fun KeyLabel(
         letterSpacing = if (style == StylePreset.NOTHING && spec.kind == KeyKind.MEMORY) 0.3.sp else 0.sp,
         maxLines = 1,
         softWrap = false,
-        textAlign = TextAlign.Center,
-        style = textStyle
+        textAlign = TextAlign.Center
     )
 }

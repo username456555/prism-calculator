@@ -39,9 +39,36 @@ import androidx.core.view.WindowCompat
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyMaxRefreshRate()
         enableEdgeToEdge()
         setContent {
             PrismApp(window = window)
+        }
+    }
+
+    /** Picks the highest refresh rate display mode the phone supports. */
+    @Suppress("DEPRECATION")
+    private fun applyMaxRefreshRate() {
+        try {
+            val wm = windowManager
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display ?: wm.defaultDisplay
+            } else {
+                wm.defaultDisplay
+            }
+            val modes = currentDisplay.supportedModes
+            if (modes == null || modes.isEmpty()) return
+            val current = currentDisplay.mode
+            val sameResolution = modes.filter {
+                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+            }
+            val pool = if (sameResolution.isNotEmpty()) sameResolution else modes.toList()
+            val best = pool.maxByOrNull { it.refreshRate } ?: return
+            val lp = window.attributes
+            lp.preferredDisplayModeId = best.modeId
+            lp.preferredRefreshRate = best.refreshRate
+            window.attributes = lp
+        } catch (_: Throwable) {
         }
     }
 }

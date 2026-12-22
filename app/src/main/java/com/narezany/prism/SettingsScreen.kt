@@ -52,13 +52,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -588,14 +586,7 @@ private fun GlassPreview(p: PrismColors, motion: MotionLevel, modifier: Modifier
             color = p.onBackground,
             fontFamily = ManropeFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 21.sp,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = p.accent.copy(alpha = 0.30f),
-                    offset = Offset(0f, 2f),
-                    blurRadius = 8f
-                )
-            )
+            fontSize = 21.sp
         )
         Row(
             modifier = Modifier.align(Alignment.BottomStart).padding(9.dp),
@@ -956,12 +947,12 @@ private fun ShapeChoice(
         Box(
             modifier = Modifier
                 .size(32.dp)
-                .clip(keyShape(option))
+                .clip(keyShape(style, option))
                 .background(if (selected) palette.accent else palette.surfaceHigh)
                 .border(
                     width = 1.dp,
                     color = if (selected) palette.accent else palette.outline.copy(alpha = 0.85f),
-                    shape = keyShape(option)
+                    shape = keyShape(style, option)
                 )
         )
         Spacer(Modifier.height(7.dp))
