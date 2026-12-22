@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -385,7 +386,7 @@ fun StyleIconButton(
                 val p = pulse.value
                 if (p > 0f && p < 1f) {
                     Canvas(Modifier.matchParentSize()) {
-                        val minDim = kotlin.math.min(size.width, size.height)
+                        val minDim = kotlin.math.min(this.size.width, this.size.height)
                         drawCircle(
                             color = palette.accent.copy(alpha = (1f - p) * 0.85f),
                             radius = minDim * (0.34f + 0.20f * p),

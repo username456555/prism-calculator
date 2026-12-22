@@ -137,7 +137,7 @@ fun formatConversion(value: Double, grouping: Boolean = true): String {
 
 /** Filters raw amount text while typing: digits, one comma and a leading minus (for temperatures). */
 fun filterAmountInput(old: String, incoming: String, allowNegative: Boolean = true): String {
-    val cleaned = incoming.replace('.', ',').replace(' ', '')
+    val cleaned = incoming.replace('.', ',').replace(" ", "")
     var minus = false
     var body = cleaned
     if (allowNegative && body.startsWith("-")) {

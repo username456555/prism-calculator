@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -62,8 +63,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -1056,6 +1060,34 @@ private fun CalcKey(
 }
 
 @Composable
+private fun BackspaceGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.dp.toPx()
+        val outline = Path().apply {
+            moveTo(w * 0.38f, h * 0.14f)
+            lineTo(w * 0.94f, h * 0.14f)
+            lineTo(w * 0.94f, h * 0.86f)
+            lineTo(w * 0.38f, h * 0.86f)
+            lineTo(w * 0.04f, h * 0.50f)
+            close()
+        }
+        drawPath(
+            path = outline,
+            color = color,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        val ax = w * 0.52f
+        val ay = h * 0.37f
+        val bx = w * 0.78f
+        val by = h * 0.63f
+        drawLine(color = color, start = Offset(ax, ay), end = Offset(bx, by), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(bx, ay), end = Offset(ax, by), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
 private fun KeyLabel(
     spec: CalcKeySpec,
     keySize: Dp,
@@ -1066,12 +1098,7 @@ private fun KeyLabel(
 ) {
     val factor = (keySize.value / 74f).coerceIn(0.84f, 1.10f)
     if (spec.icon) {
-        Icon(
-            imageVector = Icons.Rounded.Backspace,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(keySize * 0.36f)
-        )
+        BackspaceGlyph(color, Modifier.size(keySize * 0.36f))
         return
     }
     val baseSize: Float = when (spec.kind) {
